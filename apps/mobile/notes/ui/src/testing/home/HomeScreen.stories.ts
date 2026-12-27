@@ -10,6 +10,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import {
   COMPUTE_LIMIT,
   getButton,
+  getNoteText,
   openNote,
   openView,
 } from '@/testing/home'
@@ -33,18 +34,18 @@ export const APhone: Story = {
   },
 }
 
-/** A row opens its note over the views, with Back and Edit in the bar; Edit shows the Markdown, Back returns. */
+/** A row opens its note over the views, with Back and Edit in the bar; Edit makes its text editable, Back returns. */
 export const OpensANote: Story = {
   tags: ['behavior'],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await openNote(canvasElement)
     await userEvent.click(getButton(canvasElement, 'Edit'))
-    const markdown = canvas.getByRole('textbox', { name: 'Markdown of the note' })
-    await expect((markdown as HTMLTextAreaElement).value).toContain(
-      'discoverability and understanding',
-    )
+    const text = getNoteText(canvasElement)
+    await expect(text).toHaveAttribute('contenteditable', 'true')
+    await expect(text).toHaveTextContent('discoverability and understanding')
     await userEvent.click(getButton(canvasElement, 'Done'))
+    await waitFor(() => expect(text).toHaveAttribute('contenteditable', 'false'))
     await userEvent.click(getButton(canvasElement, 'Back'))
     await waitFor(() =>
       expect(canvas.getByRole('region', { name: 'Views' })).not.toHaveAttribute('inert'),
