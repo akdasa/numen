@@ -43,7 +43,6 @@ import (
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/pull/local"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/receive"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/resolveconflict"
-	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/restore"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/rotatevaultkeys"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/share"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/usecase/share/readshares"
@@ -166,17 +165,6 @@ func NewSecondComputer(t *testing.T, server *stacktest.Server, clock *stacktest.
 			t.Fatal(err)
 		}
 	}
-	return c
-}
-
-// NewLinkedComputer makes a computer in the state an approved device link leaves: the chain of the account has the computer, and the
-// keys and their epoch are the ones from before. A test uses it when it counts epochs or rotations of its own; every other second
-// computer is a NewSecondComputer. It has a vault of the name and signs in.
-func NewLinkedComputer(t *testing.T, server *stacktest.Server, clock *stacktest.Clock, vault string, words []string) *Computer {
-	t.Helper()
-	c := NewComputer(t, server, clock, hosttest.New(vault))
-	c.Fake.StartRestore(words)
-	c.join(t)
 	return c
 }
 
@@ -368,11 +356,6 @@ func (c *Computer) PreviewDeps() preview.Deps {
 		Heads: listheads.NewListHeads(listheads.Deps{Keys: catalog.NewListVaultKeys(c.CatalogDeps()), Heads: c.SyncDeps().Keys.NewListVaultHeads()}),
 		Host:  c.Host,
 	}
-}
-
-func (c *Computer) RestoreDeps() restore.VaultDeps {
-	shares := readshares.NewReadShares(c.ShareSources().Read)
-	return c.SyncDeps().Recovery.NewVaultDeps(commit.NewCommitRevisions(c.CommitDeps()), commit.NewCommitRemovals(c.CommitDeps()), shares)
 }
 
 func (c *Computer) RotateDeps() rotatevaultkeys.Deps { return c.SyncDeps().Keys.NewRotateDeps() }
