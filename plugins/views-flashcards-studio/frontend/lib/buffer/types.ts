@@ -29,6 +29,7 @@ export interface OpenNote {
   readonly state: State
   readonly error: NoteErrorCode | null
   readonly isRead: boolean
+  readonly hasUnsavedText: boolean
 }
 
 /** The files of a vault. A body read from a file can differ from the text sent to it and still be the same text. */

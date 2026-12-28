@@ -20,6 +20,7 @@ interface PresetStatus {
   readonly stopped: Readonly<Ref<StopReason>>
   readonly errorMessage: Readonly<Ref<string>>
   readonly hasExternalChange: Readonly<Ref<boolean>>
+  readonly hasUnsavedSettings: Readonly<Ref<boolean>>
 }
 
 interface PresetCurveData {
@@ -35,7 +36,12 @@ interface PresetTabActions {
   moveSlider(place: number): void
   flushPending(): void
   updateSetting(field: Field, value: SettingValue): void
-  close(id: string): void
+  /** Gives up the unsaved settings for the version on disk. */
+  takeFile(): void
+  /** Writes the unsaved settings, and returns whether none is left unsaved, so the tab may close. */
+  close(): Promise<boolean>
+  /** Releases the tab without writing, when its file was moved to the trash. */
+  discard(): void
 }
 
 /** What one preset tab holds. */
