@@ -2,6 +2,7 @@
   "task.transcribe": "Расшифровка записи",
   "task.waitForModel": "Ожидание модели распознавания речи",
   "command.transcribe": "Расшифровка {path}",
+  "command.onThisDevice": "На этом устройстве · {model}",
   "error.alreadyTranscribing": "{path}: запись уже расшифровывается",
   "plugin.description": "Диктовка и расшифровка записей WAV, MP3, FLAC и M4A на этом устройстве",
   "command.file.createText": "Расшифровать",

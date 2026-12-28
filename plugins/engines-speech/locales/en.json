@@ -2,6 +2,7 @@
   "task.transcribe": "Transcribing a recording",
   "task.waitForModel": "Waiting for the speech model",
   "command.transcribe": "transcribing {path}",
+  "command.onThisDevice": "On this device · {model}",
   "error.alreadyTranscribing": "{path}: the recording is already being transcribed",
   "plugin.description": "Dictation and transcription of WAV, MP3, FLAC and M4A recordings on this device",
   "command.file.createText": "Transcribe",

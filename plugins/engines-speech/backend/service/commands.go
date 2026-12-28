@@ -20,7 +20,7 @@ func newCommands(transcriber *transcribe.Transcriber) (*command.Registry, error)
 }
 
 func listItems(context.Context, string) ([]command.Item, error) {
-	return []command.Item{{ID: itemID, Title: "On this device · TinyASR"}}, nil
+	return []command.Item{{ID: itemID, Title: "command.onThisDevice", Params: map[string]string{"model": "TinyASR"}}}, nil
 }
 
 func newTranscribeCommand(transcriber *transcribe.Transcriber) command.Run {
