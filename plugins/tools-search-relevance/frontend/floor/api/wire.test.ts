@@ -38,11 +38,13 @@ describe('the client of the relevance service', () => {
     await expect(createFloorClient(api).getFloor({})).resolves.toBe(state)
   })
 
-  it('fails with the reason the backend gave, which is shown', async () => {
-    const { api } = createFakeApi({ error: { code: 'unavailable', message: 'no embedder' } })
+  it('fails with the sentence of the key the backend gave, which is shown', async () => {
+    const { api } = createFakeApi({
+      error: { code: 'unavailable', message: 'error.noSearchModel' },
+    })
     const failure: unknown = await createFloorClient(api)
       .probeFloor({ query: 'x' })
       .catch((error: unknown) => error)
-    expect(formatErrorMessage(failure)).toBe('no embedder')
+    expect(formatErrorMessage(failure)).toBe('no search model is configured')
   })
 })

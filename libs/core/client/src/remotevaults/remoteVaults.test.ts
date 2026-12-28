@@ -178,7 +178,7 @@ describe('createRemoteVaultClient', () => {
     })
   })
 
-  it('keeps carried transport messages and hides raw internal transport text', async () => {
+  it('shows the text of the status code and hides the raw transport text', async () => {
     const invalid = createRemoteVaultClient(
       createCalls({
         suggestVaultPath: () =>
@@ -194,7 +194,7 @@ describe('createRemoteVaultClient', () => {
 
     expect(await invalid.suggestVaultPath('')).toEqual({
       ok: false,
-      error: { error: 'invalidPath', message: 'folder name is empty' },
+      error: { error: 'invalidPath', message: 'invalid request' },
     })
     expect(await internal.listRemoteVaults()).toEqual({
       ok: false,
