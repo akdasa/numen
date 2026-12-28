@@ -2,7 +2,7 @@
   "task.proofread": "Вычитка {file}",
   "command.proofread": "Вычитано строк в {path}: {lines}, исправлено: {corrected}",
   "command.proofreadInPart": "Вычитано строк в {path}: {lines}, исправлено: {corrected}; порций без ответа модели: {batches}",
-  "error.noConnection": "Вычитка отключена: добавьте подключение на странице «Подключения», затем выберите его в настройках вычитки",
+  "error.noConnection": "Вычитка отключена: добавьте подключение на странице «Подключения», затем выберите его в настройках плагина LLM Proofreading",
   "error.connectionsFailed": "Ни одно подключение не ответило: {connections}",
   "error.connectionsFailed.invalidRequest": "Запрос отклонён: {connections}",
   "error.connectionsFailed.paymentRequired": "Нужна оплата: {connections}",
