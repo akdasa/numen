@@ -5,6 +5,7 @@
 import { onScopeDispose } from 'vue'
 import { RotateCcwClock } from '@lucide/vue'
 import { definePlugin, type HostServices, type PluginContext } from '@numen/plugin-sdk'
+import { getDateLocale } from '@numen/ui'
 import { createHistoryView, PAGE_SIZE, type HistoryView } from './model/history'
 import HistoryTab from './ui/HistoryTab.vue'
 import './styles.css'
@@ -26,7 +27,11 @@ export function activate(plugin: PluginContext, host: HostServices): void {
       const controller = createHistoryView({
         history: host.history,
         vaults: host.vault.vaults,
-        format: {},
+        format: {
+          get locale() {
+            return getDateLocale()
+          },
+        },
         pageSize: PAGE_SIZE,
       })
       controller.start()

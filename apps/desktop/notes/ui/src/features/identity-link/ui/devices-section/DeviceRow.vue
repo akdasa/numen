@@ -8,7 +8,7 @@
 import { computed, useTemplateRef } from 'vue'
 import { Trash2 } from '@lucide/vue'
 import { NavigationRow } from '@numen/plugin-manager'
-import { Menu, formatDay, getNow, useContextMenu, type MenuItem } from '@numen/ui'
+import { Menu, formatDay, getDateLocale, getNow, useContextMenu, type MenuItem } from '@numen/ui'
 import { AccountNeeded, type AccountPlugin, type DeviceInfo } from '@/entities/identity'
 import { t } from '@/shared/lib/t'
 import { getRemovalText, isRemoving } from '../../lib/removal'
@@ -21,7 +21,7 @@ const emit = defineEmits<{ (e: 'revoke', device: DeviceInfo): void }>()
 
 /* --------------------------------- State ---------------------------------- */
 const linked = computed(() => {
-  const date = formatDay(props.device.addedAt, getNow())
+  const date = formatDay(props.device.addedAt, getNow(), getDateLocale())
   return date === '' ? t('devices.linked') : t('devices.linkedOn', { date })
 })
 

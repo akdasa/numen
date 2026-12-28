@@ -3,7 +3,7 @@
  * records on this phone that the page was left, and `dismissJoined` dismisses one item.
  */
 import { computed } from 'vue'
-import { formatDay, getNow } from '@numen/ui'
+import { formatDay, getDateLocale, getNow } from '@numen/ui'
 import {
   writeDismissedDevice,
   writeSeenAt,
@@ -18,7 +18,7 @@ import { getLatestLink, listJoinedDevices } from '../lib/joined'
 const getId = (device: PhoneDevice): string => `identity/joined/${device.fingerprint}`
 
 function createItem(device: PhoneDevice): Problem {
-  const event = { name: device.name, date: formatDay(device.addedAt, getNow()) }
+  const event = { name: device.name, date: formatDay(device.addedAt, getNow(), getDateLocale()) }
   const key = device.isAddedWithWords
     ? 'settings.devices.joinedWithWords'
     : 'settings.devices.joined'
