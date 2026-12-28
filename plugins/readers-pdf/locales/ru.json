@@ -10,6 +10,8 @@
   "toolbar.page": "Страница",
   "toolbar.zoomIn": "Увеличить",
   "toolbar.zoomOut": "Уменьшить",
+  "task.readText": "Чтение текста из {file}",
+  "command.extractText": "Извлечение текстового слоя из {file}",
   "manifest.description": "Просмотр документов PDF с выделениями и ссылками на фрагменты",
   "manifest.feature": "Документы PDF",
   "manifest.handlers.app:file.createText.title": "Извлечь текстовый слой",

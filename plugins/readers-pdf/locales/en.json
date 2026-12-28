@@ -9,5 +9,7 @@
   "toolbar.next": "Next page",
   "toolbar.page": "Page",
   "toolbar.zoomIn": "Zoom in",
-  "toolbar.zoomOut": "Zoom out"
+  "toolbar.zoomOut": "Zoom out",
+  "task.readText": "Reading the text of {file}",
+  "command.extractText": "Extracting the text layer of {file}"
 }
