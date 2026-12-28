@@ -131,5 +131,10 @@
   "manifest.description": "Восстанавливает вашу идентичность, привязывает устройства и управляет подпиской на сервере аккаунтов",
   "manifest.settings.server.title": "Сервер аккаунтов",
   "manifest.settings.server.description": "Адрес сервера аккаунтов, на который входит это устройство",
-  "manifest.settingsViews.subscription.title": "Подписка"
+  "manifest.settingsViews.subscription.title": "Подписка",
+  "health.chainNotSaved": "Не удалось сохранить на сервере изменение списка устройств",
+  "health.joinRefused": "Не удалось добавить это устройство к другим устройствам идентичности: состояние на сервере старше, чем в комплекте восстановления",
+  "health.linkNeedsServer": "Для привязки устройства нужен сервер аккаунтов",
+  "health.linkOtherServer": "QR-код относится к другому серверу аккаунтов",
+  "health.linkOtherServerDetail": "Numen отправляет запрос на привязку только на сервер, указанный на этом устройстве."
 }
