@@ -11,6 +11,19 @@ const DECLARED = [
   { owner: AGENT, key: 'maxSteps', type: 'number', title: 'Max Steps', description: 'Most model requests one task may make' },
 ] as const
 
+/** The language as the settings of the core declare it. */
+export const LANGUAGE_SETTING = {
+  key: 'appearance.language',
+  type: 'enum',
+  title: 'setting.appearance.language',
+  description: 'setting.appearance.language.description',
+  options: [
+    { value: 'system', title: 'setting.system' },
+    { value: 'en', title: 'setting.appearance.language.en' },
+    { value: 'ru', title: 'setting.appearance.language.ru' },
+  ],
+}
+
 export const DEFAULT_SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
   app: {},
   [SYNC]: { downloadOnDemand: true, syncIntervalSeconds: 60 },
@@ -27,7 +40,10 @@ const APP_SETTINGS = [
 export const createSettingsAnswer = (settings: Readonly<Record<string, Record<string, unknown>>>, version: number): object => ({
   settingsJson: JSON.stringify(settings),
   version: String(version),
-  app: APP_SETTINGS.map((declared) => ({ ...declared, valueJson: JSON.stringify(settings['app'][declared.key]) })),
+  app: [
+    LANGUAGE_SETTING,
+    ...APP_SETTINGS.map((declared) => ({ ...declared, valueJson: JSON.stringify(settings['app'][declared.key]) })),
+  ],
   plugins: [
     ...[SYNC, PLEX, AGENT].map((id) => ({
       id,

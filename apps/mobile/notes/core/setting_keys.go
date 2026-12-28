@@ -8,6 +8,10 @@ import (
 	v1 "github.com/jiva-studio/numen/libs/shared/protocol/gen/numen/v1"
 )
 
+// languageSetting is the setting of the core whose declaration lists the languages the settings screen offers. The
+// phone keeps the chosen one itself.
+const languageSetting = "appearance.language"
+
 // phonePlugins are the ids, read from their manifests, of the built-in plugins whose settings the settings screen of
 // the phone shows: Numen Sync, Numen Agent, Chat History, the Plex graph and semantic search.
 type phonePlugins struct {
@@ -79,6 +83,12 @@ func (k settingKeys) filterSettings(settingsJSON string) (string, error) {
 	filtered, err := json.Marshal(kept)
 	// gomutants:disable-next-line RETURN_ERROR_NIL reason="the maps hold only values json.Unmarshal has just read, so Marshal of them never fails"
 	return string(filtered), err
+}
+
+func (k settingKeys) filterApp(settings []*v1.PluginSetting) []*v1.PluginSetting {
+	return slices.DeleteFunc(settings, func(one *v1.PluginSetting) bool {
+		return one.GetKey() != languageSetting && !slices.Contains(k[appOwner], one.GetKey())
+	})
 }
 
 func (k settingKeys) filterPlugins(plugins []*v1.PluginInfo) []*v1.PluginInfo {

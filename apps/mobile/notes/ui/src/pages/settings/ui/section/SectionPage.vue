@@ -18,6 +18,7 @@ import type { ActionFailure } from '@/shared/lib/actionFailure'
 import { t } from '@/shared/lib/t'
 import type { SettingsApis } from '../../model/settingsApis'
 import type { SettingsScreenState } from '../../model/useSettingsScreen'
+import { getSettingRows } from '../../lib/settingRows'
 import type { Section } from '../../lib/settings'
 import AccountPage from '../account/AccountPage.vue'
 import ThemeBlock from '../appearance/ThemeBlock.vue'
@@ -49,6 +50,7 @@ const emit = defineEmits<{
 }>()
 
 /* --------------------------------- State ---------------------------------- */
+const APP_LANGUAGE = 'app/appearance.language'
 const { settings, sync, subscription, problems } = props.screen
 const { writes } = settings
 const { tabTransition, appLanguage } = props.apis
@@ -58,11 +60,9 @@ const shownProblems = computed(() =>
   problems.shown.value.filter((one) => one.section === props.section.id),
 )
 const hasNoIdentity = computed(() => props.apis.state.identity.current.value === null)
-const appLanguages = computed(() => [
-  { id: 'system', text: t('settings.automatic') },
-  { id: 'en', text: 'English' },
-  { id: 'ru', text: 'Русский' },
-])
+const appLanguages = computed(() =>
+  getSettingRows([{ setting: APP_LANGUAGE }], settings.plugins.value).flatMap((row) => row.options),
+)
 const transitions = computed(() => [
   { id: 'standard', text: t('settings.appearance.standard') },
   { id: 'simple', text: t('settings.appearance.simple') },
@@ -198,7 +198,7 @@ function onWrite(name: string, value: SettingValue): void {
     :title="t('settings.appearance.language')"
     :items="appLanguages"
     :current="appLanguage.choice.value"
-    :cancel-label="t('settings.cancel')"
+    :cancel-label="t('common.cancel')"
     @act="onChooseAppLanguage"
   />
   <ActionSheet
@@ -207,7 +207,7 @@ function onWrite(name: string, value: SettingValue): void {
     :detail="t('settings.appearance.tabTransitionDetail')"
     :items="transitions"
     :current="tabTransition.isSimple.value ? 'simple' : 'standard'"
-    :cancel-label="t('settings.cancel')"
+    :cancel-label="t('common.cancel')"
     @act="onChooseTransition"
   />
 </template>

@@ -1,5 +1,4 @@
 import en from '@numen/protocol/texts/locales/en.json'
-import ru from '@numen/protocol/texts/locales/ru.json'
 import type { Failure, Result } from '@numen/result'
 import type { TextRange } from './types'
 
@@ -10,7 +9,13 @@ type SearchProblemTexts = Readonly<Record<string, string>>
 export const SEARCH_PROBLEM_TEXTS: {
   readonly en: SearchProblemTexts
   readonly [language: string]: SearchProblemTexts
-} = { en, ru }
+} = {
+  en,
+  ...import.meta.glob<SearchProblemTexts>('../../../shared/protocol/texts/locales/*.json', {
+    eager: true,
+    import: 'default',
+  }),
+}
 
 // ExtensionStats is the sources of one file extension and how many chunks that can carry a vector
 // belong to them. The extension is in lower case, without the dot, and empty for a source with none.

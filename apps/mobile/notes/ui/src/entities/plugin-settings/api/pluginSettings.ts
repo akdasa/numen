@@ -3,7 +3,6 @@
  * value in force, and the write of one setting. The core of the phone answers only the settings the screen lists.
  */
 import coreEnglish from '@numen/core-locales/en.json?raw'
-import coreRussian from '@numen/core-locales/ru.json?raw'
 import { setPluginLocales } from '@numen/plugin-host'
 import { asFailure, asValue, type Result } from '@numen/result'
 import { createTranslator } from '@numen/ui'
@@ -14,7 +13,17 @@ import type { DeclaredSetting, DeclaringPlugin, SettingValue } from '../lib/decl
 /** The owner of the settings of the application, which are read as those of a plugin. */
 const APP = 'app'
 /** The texts of the core, under no plugin. */
-const CORE_TEXTS = { id: '', locales: { en: coreEnglish, ru: coreRussian } }
+const CORE_TEXTS = {
+  id: '',
+  locales: {
+    en: coreEnglish,
+    ...import.meta.glob<string>('@numen/core-locales/*.json', {
+      eager: true,
+      query: '?raw',
+      import: 'default',
+    }),
+  },
+}
 
 const setTexts = (plugins: Parameters<typeof setPluginLocales>[0]): void =>
   setPluginLocales([...plugins, CORE_TEXTS], createTranslator)
