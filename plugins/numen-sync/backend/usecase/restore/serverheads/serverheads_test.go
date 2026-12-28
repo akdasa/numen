@@ -19,10 +19,12 @@ import (
 type vaultPages struct {
 	receivetest.Revisions
 	vaultIDs [][]byte
+	limits   []uint32
 }
 
 func (p *vaultPages) GetPage(ctx context.Context, vaultID []byte, since uint64, limit uint32) (note.RevisionPage, error) {
 	p.vaultIDs = append(p.vaultIDs, vaultID)
+	p.limits = append(p.limits, limit)
 	return p.Revisions.GetPage(ctx, vaultID, since, limit)
 }
 
@@ -114,6 +116,35 @@ func TestListVaultHeads_ReadsEveryPageAndReturnsTheLiveFilesByPath(t *testing.T)
 	if !reflect.DeepEqual(f.pages.vaultIDs, [][]byte{f.vault.ID, f.vault.ID}) {
 		t.Errorf("the pages were read of %x, want of the vault %x", f.pages.vaultIDs, f.vault.ID)
 	}
+	if !slices.Equal(f.pages.limits, []uint32{0, 0}) {
+		t.Errorf("the limits of the pages are %v, want 0 for the size the server chooses", f.pages.limits)
+	}
+}
+
+func TestListVaultHeads_SortsTheFilesByPath(t *testing.T) {
+	t.Parallel()
+	f := newHeadsFixture(t)
+	want := []string{"Bread.md", "Eggs.md", "Milk.md", "Salt.md", "Soup.md", "Tea.md"}
+	page := note.RevisionPage{NextSeq: 6}
+	var file byte
+	for _, path := range want {
+		file++
+		page.Changes = append(page.Changes, f.storeNote(t, file, path, createFileKey(), func(*note.Revision) {}))
+	}
+	f.pages.Pages = []note.RevisionPage{page}
+
+	heads, err := f.newListVaultHeads().Execute(t.Context(), f.vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paths := make([]string, 0, len(heads))
+	for _, head := range heads {
+		paths = append(paths, head.Path)
+	}
+	if !slices.Equal(paths, want) {
+		t.Errorf("paths = %v, want %v", paths, want)
+	}
 }
 
 func TestListVaultHeads_OmitsAFileWhoseMetadataAPullRejects(t *testing.T) {
@@ -178,5 +209,58 @@ func TestListVaultHeads_ReadsNoPageWithAChainThatIsNotValid(t *testing.T) {
 
 	if err == nil || heads != nil || len(f.pages.Sinces) != 0 {
 		t.Errorf("ListVaultHeads = (%+v, %v) after %d pages, want an error before the first page", heads, err, len(f.pages.Sinces))
+	}
+}
+
+func TestRead_DropsTheHeadAndTheBlobOfAFileWhoseLaterRevisionDoesNotVerify(t *testing.T) {
+	t.Parallel()
+	f := newHeadsFixture(t)
+	stranger := receivetest.NewPerson(t).Device.Public().Sign
+	setBlob := func(rev *note.Revision) { rev.BlobID = []byte("blob") }
+	f.pages.Pages = []note.RevisionPage{{
+		Changes: []*note.StoredRevision{
+			f.storeNote(t, 1, "Soup.md", createFileKey(), setBlob),
+			f.storeNote(t, 2, "Trip.md", createFileKey(), setBlob),
+			f.storeNote(t, 2, "Trip.md", createFileKey(), func(rev *note.Revision) { rev.AuthorKey, rev.FileVersion = stranger, 2 }),
+		},
+		NextSeq: 3,
+	}}
+
+	heads, err := f.newListVaultHeads().reader.Read(t.Context(), f.vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	soup := bytes.Repeat([]byte{1}, 16)
+	if len(heads.ByFile) != 1 || heads.ByFile[string(soup)].Path != "Soup.md" {
+		t.Errorf("heads = %+v, want the one of Soup.md only", heads.ByFile)
+	}
+	if len(heads.Blobs) != 1 || string(heads.Blobs[string(soup)]) != "blob" {
+		t.Errorf("blobs = %q, want the one of Soup.md only", heads.Blobs)
+	}
+}
+
+func TestRead_MarksALiveFileItCannotOpenAsUnreadable(t *testing.T) {
+	t.Parallel()
+	f := newHeadsFixture(t)
+	f.pages.Pages = []note.RevisionPage{{
+		Changes: []*note.StoredRevision{
+			f.storeNote(t, 1, "Soup.md", createFileKey(), func(*note.Revision) {}),
+			f.storeNote(t, 2, "Unknown epoch.md", createFileKey(), func(rev *note.Revision) { rev.Epoch = 9 }),
+			f.storeNote(t, 3, "Removed.md", createFileKey(), func(rev *note.Revision) { rev.Epoch, rev.IsDeleted = 9, true }),
+		},
+		NextSeq: 3,
+	}}
+
+	heads, err := f.newListVaultHeads().reader.Read(t.Context(), f.vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for file, want := range map[byte]bool{1: false, 2: true, 3: false} {
+		head, isKnown := heads.ByFile[string(bytes.Repeat([]byte{file}, 16))]
+		if !isKnown || head.IsUnreadable != want {
+			t.Errorf("head of file %d = %+v (known %v), want unreadable %v", file, head, isKnown, want)
+		}
 	}
 }
