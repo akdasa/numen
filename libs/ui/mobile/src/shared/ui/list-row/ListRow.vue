@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * One row of a list on a phone: the icon of its kind, or `icon` when it is an action, a title on one line, a
- * quieter line under it, and with `isAbsent` a mark named `absentLabel` when its item is not on the device. The
- * whole row is one button that opens it.
+ * quieter line under it, a `detail` and the time `when` at its end, and with `isAbsent` a mark named `absentLabel`
+ * when its item is not on the device. The whole row is one button that opens it. A list sets the least height of its
+ * rows and the width of their icons with `--list-row-height` and `--list-row-icon`.
  */
 import { CloudDownload } from '@lucide/vue'
 import { computed } from 'vue'
@@ -12,6 +13,8 @@ import type { ListRowProps } from './ListRow.types'
 /* --------------------------------- Props ---------------------------------- */
 const props = withDefaults(defineProps<ListRowProps>(), {
   meta: '',
+  detail: '',
+  when: '',
   kind: 'text',
   isAbsent: false,
   absentLabel: '',
@@ -54,6 +57,10 @@ function onClick(): void {
         <template v-if="!excerpt?.length">{{ meta }}</template>
       </span>
     </span>
+    <span v-if="detail || when" class="list-row__end">
+      <span v-if="detail" class="list-row__detail">{{ detail }}</span>
+      <span v-if="when" class="list-row__when">{{ detail ? ` · ${when}` : when }}</span>
+    </span>
     <CloudDownload
       v-if="isAbsent"
       class="list-row__absent"
@@ -65,13 +72,20 @@ function onClick(): void {
 </template>
 
 <style scoped>
+/* The measures where the caller sets neither. The selector weighs less than any class the caller puts on the row, so
+   the caller's values win. */
+:where(.list-row) {
+  --list-row-height: var(--numen-sheet-row);
+  --list-row-icon: var(--numen-sheet-lead);
+}
+
 .list-row {
   display: flex;
   gap: var(--numen-sheet-row-pad);
   align-items: center;
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: var(--numen-sheet-row);
+  min-block-size: var(--list-row-height);
   padding: 0.5rem var(--numen-sheet-row-pad);
   border: 0;
   border-radius: var(--numen-radius-sheet-row);
@@ -97,7 +111,7 @@ function onClick(): void {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: var(--numen-sheet-lead);
+  inline-size: var(--list-row-icon);
   color: var(--numen-hushed);
 }
 
@@ -118,6 +132,25 @@ function onClick(): void {
   margin-block-start: 0.125rem;
   color: var(--numen-hushed);
   font-size: var(--numen-text-2);
+}
+
+.list-row__end {
+  display: flex;
+  flex: 0 1 auto;
+  max-inline-size: 50%;
+  color: var(--numen-hushed);
+  font-size: var(--numen-text-2);
+  white-space: pre;
+}
+
+.list-row__detail {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-row__when {
+  flex: none;
 }
 
 .list-row--search {

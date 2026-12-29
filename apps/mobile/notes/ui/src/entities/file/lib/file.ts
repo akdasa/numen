@@ -2,7 +2,10 @@ import type { RowKind } from '@numen/mobile-ui'
 import type { Result } from '@numen/result'
 import { getLanguage } from '@numen/ui'
 
-/** A file of the vault as the phone lists it. An absent file is listed and its bytes are not on the phone. */
+/**
+ * A file of the vault as the phone lists it. An absent file is listed and its bytes are not on the phone. A file whose
+ * time of the last change the vault does not know has no `modifiedUnixMs`.
+ */
 export interface VaultFile {
   readonly path: string
   readonly title: string
@@ -10,6 +13,7 @@ export interface VaultFile {
   readonly kind: RowKind
   readonly isNote: boolean
   readonly isAbsent: boolean
+  readonly modifiedUnixMs?: number
 }
 
 export type TextSearchMode = 'words' | 'meaning'

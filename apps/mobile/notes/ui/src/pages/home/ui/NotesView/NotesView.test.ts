@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
+import type { SlotView } from '@numen/plugin-host'
 import type { SearchExcerpt, TextSearchHits, VaultFile } from '@/entities/file'
 import NotesView from './NotesView.vue'
 
@@ -24,6 +26,24 @@ const FILES: readonly VaultFile[] = [
   },
 ]
 
+const KALE: VaultFile = {
+  path: 'Kale.md',
+  title: 'Kale',
+  folder: 'Beds',
+  kind: 'text',
+  isNote: true,
+  isAbsent: false,
+  modifiedUnixMs: new Date(2025, 2, 4, 12).getTime(),
+}
+
+const HISTORY_ACTION: SlotView = {
+  kind: 'view',
+  key: 'test.history/more',
+  pluginId: 'test.history',
+  view: 'more',
+  component: defineComponent(() => () => h('button', { 'data-testid': 'more' }, 'More')),
+}
+
 const EMPTY = {
   recent: [],
   fresh: '',
@@ -38,6 +58,7 @@ const excerpt = (text: string): SearchExcerpt => [{ text, isMatch: false }]
 const mountView = (
   props: Partial<{
     recent: string[]
+    recentActions: readonly SlotView[]
     fresh: string
     query: string
     textHits: TextSearchHits
@@ -53,23 +74,54 @@ const getTitles = (view: ReturnType<typeof mountView>) =>
   view.findAll('.list-row__title').map((row) => row.text())
 
 describe('the notes of a vault', () => {
-  it('lists the recent files, then every file by title, each with its quiet line', () => {
-    const view = mountView({ recent: ['Peas.md'] })
-    expect(getTitles(view)).toEqual(['Peas', 'Beans', 'bed.jpg', 'catalog.pdf', 'Peas'])
-    expect(view.findAll('.list-row__kind')).toHaveLength(5)
-    expect(view.text()).toContain('Plans · PDF · not downloaded')
+  it('lists the recent files, then every file by title, each with its folder and its mark', () => {
+    const view = mountView({ files: [...FILES, KALE], recent: ['Peas.md'] })
+    expect(getTitles(view)).toEqual(['Peas', 'Beans', 'bed.jpg', 'catalog.pdf', 'Kale', 'Peas'])
+    expect(view.findAll('.list-row__kind')).toHaveLength(6)
+    expect(view.get('[data-path="catalog.pdf"] .list-row__end').text()).toBe('Plans')
     expect(view.find('[data-path="catalog.pdf"] [aria-label="Not downloaded"]').exists()).toBe(true)
+  })
+
+  it('shows the folder and the date of the last change at the end of a row', () => {
+    const view = mountView({ files: [KALE] })
+    expect(view.get('.list-row__end').text()).toMatch(/^Beds · .*2025$/)
+  })
+
+  it('asks for a new note when Create note in the header is pressed', async () => {
+    const view = mountView()
+    await view.get('button[aria-label="Create note"]').trigger('click')
+    expect(view.emitted('new-note')).toHaveLength(1)
+  })
+
+  it('shows only the folder of a file whose last change is not known', () => {
+    const view = mountView({ files: [FILES[1]!] })
+    expect(view.get('.list-row__end').text()).toBe('Beds')
+  })
+
+  it('shows the actions of the recent files once, in the list of all files while none is recent', async () => {
+    const view = mountView({ recent: ['Peas.md'], recentActions: [HISTORY_ACTION] })
+    expect(view.findAll('[data-testid="more"]')).toHaveLength(1)
+    expect(view.find('[data-testid="note-list"] [data-testid="more"]').exists()).toBe(false)
+
+    await view.setProps({ recent: [] })
+    expect(view.findAll('[data-testid="more"]')).toHaveLength(1)
+    expect(view.find('[data-testid="note-list"] [data-testid="more"]').exists()).toBe(true)
+
+    await view.setProps({ query: 'pea' })
+    expect(view.find('[data-testid="more"]').exists()).toBe(false)
   })
 
   it('marks a file as downloading during its download', () => {
     const view = mountView({ downloading: 'catalog.pdf' })
-    expect(view.get('[data-path="catalog.pdf"]').text()).toContain('Plans · PDF · downloading')
+    expect(view.get('[data-path="catalog.pdf"]').text()).toContain('downloading')
   })
 
   it('keeps the files a query finds and hides the recent ones', () => {
     const view = mountView({ recent: ['Peas.md'], query: 'bea' })
     expect(getTitles(view)).toEqual(['Beans'])
     expect(view.findAll('.list-row__kind')).toHaveLength(1)
+    expect(view.get('.list-row__meta').text()).toBe('Beds')
+    expect(view.find('h1').exists()).toBe(false)
   })
 
   it('shows excerpts with the ranked files whose text matches the query', () => {

@@ -7,17 +7,11 @@
 import { computed } from 'vue'
 import { CloudOff } from '@lucide/vue'
 import { ListRow } from '@numen/mobile-ui'
-import type { SearchExcerpt, VaultFile } from '@/entities/file'
 import { t } from '@/shared/lib/t'
+import type { FileRowProps } from './FileRow.types'
 
 /* --------------------------------- Props ---------------------------------- */
-const props = defineProps<{
-  file: VaultFile
-  meta: string
-  isFresh?: boolean
-  isSearchResult?: boolean
-  excerpt?: SearchExcerpt | undefined
-}>()
+const props = defineProps<FileRowProps>()
 
 /* --------------------------------- Events --------------------------------- */
 const emit = defineEmits<{ open: [path: string]; drop: [path: string] }>()
@@ -41,6 +35,8 @@ function onDrop(): void {
       class="file-row__open"
       :title="file.title"
       :meta="meta"
+      :detail="detail"
+      :when="when"
       :is-search-result="isSearchResult"
       :excerpt="excerpt"
       :kind="file.kind"
@@ -77,7 +73,11 @@ function onDrop(): void {
   transition: none;
 }
 
+/* The icon of a row takes no more than its width, so it starts where the headings of the list do. */
 .file-row__open {
+  --list-row-height: var(--numen-phone-list-row);
+  --list-row-icon: var(--numen-phone-list-icon);
+
   flex: 1;
   min-inline-size: 0;
 }
