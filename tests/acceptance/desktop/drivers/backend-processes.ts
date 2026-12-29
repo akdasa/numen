@@ -1,5 +1,7 @@
 /** The processes of the backend of a plugin in a listing of the processes of the system. */
 
+const PLUGIN_PROGRAM = /^(\d+) \S*\/plugins\/([^/\s]+)\/bin\/[^/\s]+(?:\s|$)/
+
 /** The ids of the processes whose program is the file of the backend of a plugin, as the system lists them. */
 export const findBackendPids = (processes: string, backend: string): number[] =>
   processes
@@ -7,8 +9,7 @@ export const findBackendPids = (processes: string, backend: string): number[] =>
     .map((line) => /^\s*(\d+)\s+(\S+)/.exec(line))
     .flatMap((found) => (found?.[1] !== undefined && found[2].endsWith(`/bin/${backend}`) ? [Number(found[1])] : []))
 
-/** Finds the plugin among the descendants of this computer's application process. */
-export const findChildBackendPids = (processes: string, root: number, backend: string): number[] => {
+const listDescendants = (processes: string, root: number): (string | undefined)[] => {
   const children = new Map<number, number[]>()
   const programs = new Map<number, string>()
   for (const line of processes.split('\n')) {
@@ -33,5 +34,21 @@ export const findChildBackendPids = (processes: string, root: number, backend: s
     }
   }
   family.delete(root)
-  return findBackendPids([...family].map((pid) => programs.get(pid)).join('\n'), backend)
+  return [...family].map((pid) => programs.get(pid))
 }
+
+/** Finds the plugin among the descendants of this computer's application process. */
+export const findChildBackendPids = (processes: string, root: number, backend: string): number[] =>
+  findBackendPids(listDescendants(processes, root).join('\n'), backend)
+
+export interface PluginProcess {
+  readonly pid: number
+  readonly name: string
+}
+
+/** Finds the backends of all plugins among the descendants of the application process. */
+export const findPlugins = (processes: string, root: number): PluginProcess[] =>
+  listDescendants(processes, root).flatMap((line) => {
+    const found = PLUGIN_PROGRAM.exec(line ?? '')
+    return found === null ? [] : [{ pid: Number(found[1]), name: found[2] }]
+  })

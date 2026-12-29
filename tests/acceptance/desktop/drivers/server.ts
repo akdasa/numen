@@ -14,6 +14,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { STAND_IN_CONNECTION, STAND_IN_MODEL, startStandIns } from '../../../e2e/desktop/scripts/stand-ins.mjs'
+import type { ApplicationLog } from './applications.js'
+import { readGoroutines } from './goroutine-dumps.js'
 import { freeFromRemoval, holdForRemoval } from './reaper.js'
 import { applyEnvironment, type EnvironmentSetting, type EnvironmentTargets } from './environment.js'
 import { KEY_FILE_SETTINGS, writeSeedKeys, type IdentityComputer, type IdentitySeed } from './identity-seed.js'
@@ -236,6 +238,12 @@ export class Server {
 
   readLog(): string {
     return platform.readApplicationLog(this.state)
+  }
+
+  /** Reads the goroutines of the application and of each of its plugin processes, which end. */
+  readGoroutines(): Promise<ApplicationLog[]> {
+    const certificate = fs.readFileSync(path.join(this.state, 'cert.pem'))
+    return readGoroutines({ baseURL: this.baseURL, certificate, pid: this.getPid() })
   }
 
   /** Ends the binary and starts it again over the same state, which opens the vault it had open. */
