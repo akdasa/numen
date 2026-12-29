@@ -1,6 +1,5 @@
 /** Dictation feedback shown beside the message draft. `getLevel` reads the loudness of the voice, from 0 to 1. */
 export interface DictationStatus {
-  readonly error: string | null
   readonly recognition?: { readonly draft: string; readonly start: number }
   readonly isRecording?: boolean
   readonly isFinishing: boolean
@@ -17,6 +16,7 @@ export interface MessageFieldWords {
   readonly talkLabel: string
   readonly stopLabel: string
   readonly clearLabel: string
+  readonly closeLabel: string
 }
 
 /** What the card of a message field makes room for. */

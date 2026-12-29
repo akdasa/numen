@@ -8,6 +8,7 @@ import type { ChatTarget } from '../../lib/replyLinks'
 import type { useChatArchive } from '../../model/useChatArchive'
 import { useChatListLoading } from '../../model/useChatListLoading'
 import { useChatSearch } from '../../model/useChatSearch'
+import NoChats from './NoChats.vue'
 
 /* --------------------------------- Props ---------------------------------- */
 const props = defineProps<{
@@ -34,6 +35,7 @@ const { check: onScroll } = useChatListLoading(
 const failure = computed(() =>
   term.value ? error.value : props.archive.catalogue.error.value?.message,
 )
+const hasControls = computed(() => props.chats.length > 0 || Boolean(term.value))
 const isListEmpty = computed(
   () => !rows.value.length && (Boolean(term.value) || !props.chats.length),
 )
@@ -52,7 +54,12 @@ function onMenu(row: ChatListRow): void {
   <div ref="scroller" class="chats-view" @scroll.passive="onScroll">
     <header class="chats-view__header">
       <h1 class="chats-view__title">{{ t('chat.chats') }}</h1>
-      <button type="button" :aria-label="t('chat.chatOptions')" @click="emit('options')">
+      <button
+        v-if="hasControls"
+        type="button"
+        :aria-label="t('chat.chatOptions')"
+        @click="emit('options')"
+      >
         <SlidersHorizontal :size="19" aria-hidden="true" />
       </button>
       <button
@@ -65,6 +72,7 @@ function onMenu(row: ChatListRow): void {
       </button>
     </header>
     <TextField
+      v-if="hasControls"
       v-model="query"
       is-search
       :label="t('chat.searchChats')"
@@ -107,10 +115,10 @@ function onMenu(row: ChatListRow): void {
         <span class="chats-view__name">{{ chat.title }}</span>
         <span class="chats-view__when">{{ chat.when }}</span>
       </button>
-      <EmptyState
-        class="chats-view__note"
+      <NoChats
         v-if="!term && archive.catalogue.page.value && !chats.length && !failure"
-        :title="t('chat.noChats')"
+        class="chats-view__note"
+        @new-chat="emit('new-chat')"
       />
     </div>
   </div>

@@ -26,7 +26,7 @@ describe('a bar at rest', () => {
   it('offers the capsule, the search and the agent button, and not the page buttons', () => {
     const bar = mountBar()
     expect(isReachable(bar, 'nav')).toBe(true)
-    expect(isReachable(bar, '.search-field')).toBe(true)
+    expect(isReachable(bar, '.bar-input')).toBe(true)
     expect(isReachable(bar, '.message-field__agent')).toBe(true)
     expect(bar.get('.floating-bar__page').attributes('inert')).toBeDefined()
   })
@@ -67,7 +67,7 @@ describe('a bar in a search', () => {
     const bar = mountBar({ searching: true })
     expect(isReachable(bar, 'nav')).toBe(false)
     expect(isReachable(bar, '.message-field__agent')).toBe(false)
-    expect(isReachable(bar, '.search-field')).toBe(true)
+    expect(isReachable(bar, '.bar-input')).toBe(true)
   })
 })
 
@@ -75,7 +75,7 @@ describe('a bar with a message open', () => {
   it('puts the capsule and the search out of reach', () => {
     const bar = mountBar({ composing: true })
     expect(isReachable(bar, 'nav')).toBe(false)
-    expect(isReachable(bar, '.search-field')).toBe(false)
+    expect(isReachable(bar, '.bar-input')).toBe(false)
   })
 
   it('passes a sent message on', async () => {
@@ -90,7 +90,7 @@ describe('a bar under a page', () => {
     const bar = mountBar({ hasPage: true })
     expect(bar.get('.floating-bar__page').attributes('inert')).toBeUndefined()
     expect(isReachable(bar, 'nav')).toBe(false)
-    expect(isReachable(bar, '.search-field')).toBe(false)
+    expect(isReachable(bar, '.bar-input')).toBe(false)
     expect(isReachable(bar, '.message-field__agent')).toBe(true)
   })
 
@@ -119,7 +119,7 @@ describe('dictation feedback', () => {
     const bar = mountBar({ composing: true })
     await bar.get('[aria-label="Start dictation"]').trigger('click')
     await bar.setProps({
-      device: { dictation: { error: null, isRecording: true, isFinishing: false } },
+      device: { dictation: { isRecording: true, isFinishing: false } },
     })
     await bar.get('[aria-label="Stop dictation"]').trigger('click')
     expect(bar.emitted('record')).toEqual([['start'], ['stop']])
@@ -129,7 +129,7 @@ describe('dictation feedback', () => {
     const manual = createManualTimer()
     const getDevice = (isRecording: boolean) => ({
       timer: manual.timer,
-      dictation: { error: null, isRecording, isFinishing: false },
+      dictation: { isRecording, isFinishing: false },
     })
     const bar = mountBar({ device: getDevice(false) })
     await bar.get('.message-field__agent').trigger('pointerdown', { button: 0, pointerId: 1 })

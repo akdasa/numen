@@ -27,7 +27,7 @@ interface Knobs {
   onSend?: (text: string) => void
 }
 
-const SILENT: VoiceScene = { stage: 'idle', text: '', error: null }
+const SILENT: VoiceScene = { stage: 'idle', text: '' }
 
 const meta: Meta<Knobs> = {
   title: 'Components/Phone/Bar/Floating bar',
@@ -147,11 +147,6 @@ export const FinishingADictation: Story = {
     isComposing: true,
     voice: { ...SILENT, stage: 'finishing', text: 'Add a note about the seeds for next spring' },
   },
-}
-
-/** The dictation could not start. */
-export const ADictationThatFailed: Story = {
-  args: { isComposing: true, voice: { ...SILENT, error: 'Could not use the microphone.' } },
 }
 
 /** Opening the search moves the capsule aside; closing it brings the capsule back. */
