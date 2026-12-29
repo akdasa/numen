@@ -21,6 +21,7 @@ import (
 	"github.com/jiva-studio/numen/libs/core/kernel/container/internal/windowwiring"
 	historydomain "github.com/jiva-studio/numen/libs/core/kernel/domain/history"
 	"github.com/jiva-studio/numen/libs/core/kernel/domain/plugin"
+	"github.com/jiva-studio/numen/libs/core/kernel/domain/text"
 	vaultdomain "github.com/jiva-studio/numen/libs/core/kernel/domain/vault"
 	"github.com/jiva-studio/numen/libs/core/kernel/domain/vector"
 	"github.com/jiva-studio/numen/libs/core/kernel/internal/adapter/filesystem/vaultconfig"
@@ -60,6 +61,7 @@ func (c Config) openWindow(
 	startup.HandleError, startup.Profile.HasNoTrash = settingsDeps.HandleError, c.HasNoTrash
 	historyLimits := settingswiring.NewHistoryLimits(settingsDeps, c.HistorySize)
 	searchDeps.PluginReader = getPluginReader(install.Endpoints)
+	searchDeps.DeleteLostTexts = vaultwiring.NewDeleteLostTexts(vaultDeps, db, getRunningExecution(exec, c.SafeMode).Runtime.Listing)
 	searchDeps, vaultDeps = recordHistory(searchDeps, vaultDeps, db, historyLimits)
 	trims := newHistoryTrims(c, res, vaultDeps, db, historyLimits)
 	startup.Closers = append(startup.Closers, trims.Stop)
@@ -108,7 +110,9 @@ func getWindowVersions(c Config, exec *PluginExecution, res *Resources, startup 
 		return nil
 	}
 	running := getRunningExecution(exec, c.SafeMode)
-	return vaultwiring.NewTextVersions(vaultconfig.Options{ServiceDir: c.ServiceDir}, running.Runtime.Listing, GetClock(res), startup.DB)
+	return vaultwiring.NewTextVersions(vaultwiring.TextVersionDeps{
+		Options: vaultconfig.Options{ServiceDir: c.ServiceDir}, Clock: GetClock(res), AbsentFiles: res.absentFiles, Report: getDataWake(running),
+	}, running.Runtime.Listing, startup.DB)
 }
 
 func newWindowStartup(opening WindowRequest, ports registry.Ports, db *vaultwiring.Index, profile windowwiring.Profile) windowwiring.Startup {
@@ -160,6 +164,9 @@ func mountPluginData(
 ) {
 	history := vaultwiring.NewHistoryData(vaultDeps, db, getDataWake(exec))
 	coreData := map[string]textversion.DataRemoval{historydomain.DataID: history, vector.DataID: vectors}
+	if vaultDeps.TextVersions != nil {
+		coreData[text.DataID] = vaultwiring.NewTextData(vaultDeps.TextVersions)
+	}
 	windowwiring.MountPluginData(w, vaultDeps, servicebridge.NewStoreCleanup(exec.Runtime.Starter, exec.Runtime.Listing), func() textversion.SourceRemoval {
 		sources := GetPluginSources(install.Endpoints)
 		if sources == nil {

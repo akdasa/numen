@@ -36,7 +36,7 @@ import (
 // pluginVaultHooks is what a window adds to the vault it lets the plugins work.
 type pluginVaultHooks struct {
 	WriteWake    indexing.WriteWake
-	ReportListed func(domain.VaultID, []string)
+	ReportListed func(ctx context.Context, v domain.Vault, paths []string)
 	IndexState   func(ctx context.Context, v domain.Vault) (plugindomain.IndexState, error)
 	WatchMoves   func(ctx context.Context) (<-chan struct{}, error)
 	Notes        *hostvault.NoteChanges
@@ -102,7 +102,7 @@ func openPluginVault(install pluginInstall, vaultDeps vaultwiring.Parts,
 	paths, data := newDataPaths(install, hooks), derivedfile.DataFiles(stores)
 	reportStored := datafiles.NewStoreReport(paths, hooks.WakePlugins)
 	storeReaders := func(v domain.Vault, pluginID string) (pluginvault.StoreReader, error) {
-		return stores.Open(v, pluginID)
+		return stores.OpenWriter(v, pluginID)
 	}
 	storeWriters := func(v domain.Vault, pluginID string) (pluginvault.StoreWriter, error) {
 		writer, err := stores.OpenWriter(v, pluginID)
@@ -130,7 +130,7 @@ func openPluginVault(install pluginInstall, vaultDeps vaultwiring.Parts,
 			Data: hostvault.DataFiles{
 				Read: datafiles.NewRead(paths, data),
 				Write: datafiles.NewWrite(paths, data, data, datafiles.NewReport(hooks.WakePlugins, hooks.WakeCoreData)).
-					WithDrop(vaultwiring.NewHistoryDrop(db)),
+					WithDrop(vaultwiring.NewHistoryDrop(db)).WithArrival(vaultwiring.NewTextArrival(vaultDeps.TextVersions)),
 				List: datafiles.NewList(paths, data),
 			},
 		},

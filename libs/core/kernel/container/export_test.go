@@ -219,6 +219,12 @@ func indexPlanOf(c TestInstallation) vaultwiring.IndexPlan {
 	return search
 }
 
+// OpenIndexedVault is the index plan and the parts of an open vault, with the text versions of its files.
+func OpenIndexedVault(c TestInstallation, db *Index) (vaultwiring.IndexPlan, vaultwiring.Parts) {
+	_, plan, parts := buildVaultSearch(c.Config, c.Execution, c.Preferences, c.Resources, nil)
+	return openIndexedVault(plan, parts, db, getRunningExecution(c.Execution, c.SafeMode))
+}
+
 func ReadWholeVault(c TestInstallation,
 	ctx context.Context, db *Index, source searchsourceport.Source, v domain.Vault,
 ) (indexing.ReadWholeVault, error) {
@@ -291,7 +297,9 @@ func GetRefresh(c TestInstallation, db *Index) indexing.Refresh {
 }
 
 func (c TestInstallation) openTextVersions(db *Index) *vaultwiring.TextVersions {
-	return vaultwiring.NewTextVersions(vaultconfig.Options{ServiceDir: c.ServiceDir}, getRunningExecution(c.Execution, c.SafeMode).Runtime.Listing, GetClock(c.Resources), db)
+	return vaultwiring.NewTextVersions(vaultwiring.TextVersionDeps{
+		Options: vaultconfig.Options{ServiceDir: c.ServiceDir}, Clock: GetClock(c.Resources), AbsentFiles: db.Vaults().AbsentFiles(),
+	}, getRunningExecution(c.Execution, c.SafeMode).Runtime.Listing, db)
 }
 
 // These aliases let external container tests inspect the composition they exercise.

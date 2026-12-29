@@ -11,7 +11,6 @@ import (
 	"github.com/jiva-studio/numen/libs/core/kernel/usecase/devicelink"
 	"github.com/jiva-studio/numen/libs/core/kernel/usecase/history"
 	"github.com/jiva-studio/numen/libs/core/kernel/usecase/identity"
-	"github.com/jiva-studio/numen/libs/core/kernel/usecase/textversion"
 	"github.com/jiva-studio/numen/libs/core/kernel/usecase/vaultabsent"
 
 	settingsadapter "github.com/jiva-studio/numen/libs/core/kernel/adapter/settings"
@@ -249,14 +248,17 @@ func setVaultSearch(v vaultwiring.Parts, chunks vaultwiring.ChunkPolicy) vaultwi
 	return v
 }
 
-func openIndexedVault(plan vaultwiring.IndexPlan, v vaultwiring.Parts, db *vaultwiring.Index, plugins textversion.TextPlugins) (vaultwiring.IndexPlan, vaultwiring.Parts) {
-	v = openVaultTextVersions(v, db, plugins, plan.ChunkPolicy)
+func openIndexedVault(plan vaultwiring.IndexPlan, v vaultwiring.Parts, db *vaultwiring.Index, exec *PluginExecution) (vaultwiring.IndexPlan, vaultwiring.Parts) {
+	v = openVaultTextVersions(v, db, exec, plan.ChunkPolicy)
 	plan.TextReaders = vaultwiring.GetTextReaders(plan.TextReaders, v.TextVersions)
+	plan.DeleteLostTexts = vaultwiring.NewDeleteLostTexts(v, db, exec.Runtime.Listing)
 	return plan, v
 }
 
-func openVaultTextVersions(v vaultwiring.Parts, db *vaultwiring.Index, plugins textversion.TextPlugins, chunks vaultwiring.ChunkPolicy) vaultwiring.Parts {
-	v.TextVersions = vaultwiring.NewTextVersions(v.Options, plugins, v.Clock, db)
+func openVaultTextVersions(v vaultwiring.Parts, db *vaultwiring.Index, exec *PluginExecution, chunks vaultwiring.ChunkPolicy) vaultwiring.Parts {
+	v.TextVersions = vaultwiring.NewTextVersions(vaultwiring.TextVersionDeps{
+		Options: v.Options, Clock: v.Clock, AbsentFiles: v.AbsentFiles, Report: getDataWake(exec),
+	}, exec.Runtime.Listing, db)
 	return setVaultSearch(v, chunks)
 }
 

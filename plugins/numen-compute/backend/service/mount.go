@@ -235,7 +235,7 @@ func buildTranscription(built services, getLanguage func() string, clients hostC
 		Host: transcribe.Host{
 			Files: clients.files,
 			GetVault: func(id domain.VaultID) transcribe.Vault {
-				return transcribe.Vault{Folder: clients.getStore(id), Texts: clients.getTexts(id), Format: transcriptjson.Codec{}}
+				return transcribe.Vault{Texts: clients.getTexts(id), Folder: clients.getStore(id), Format: transcriptjson.Codec{}}
 			},
 			Tasks:        clients.tasks,
 			NotifyRunEnd: func(ctx context.Context, vault domain.VaultID, path string) { auto.HandleRunEnd(ctx, vault, path) },

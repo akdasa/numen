@@ -27,6 +27,8 @@ func (fileOpsIndex) GetSourcesUnder(context.Context, domain.VaultID, string) ([]
 	return nil, nil
 }
 
+func (fileOpsIndex) ReleaseVersions(context.Context, domain.VaultID, string) error { return nil }
+
 func (fileOpsIndex) MoveVersions(context.Context, domain.VaultID, string, string) error {
 	return nil
 }
@@ -49,7 +51,7 @@ func fileOpsVault(t *testing.T, files map[string]string) (*vault.Access, domain.
 			Move:   note.NewMoveChecked(note.MoveFile{}, vaultreader.Readers{}),
 			Remove: note.NewRemoveChecked(note.NewRemoveFile(&remove), vaultreader.Readers{}),
 			StoreReaders: func(v domain.Vault, pluginID string) (vault.StoreReader, error) {
-				return stores.Open(v, pluginID)
+				return stores.OpenWriter(v, pluginID)
 			},
 			StoreWriters: func(v domain.Vault, pluginID string) (vault.StoreWriter, error) {
 				return stores.OpenWriter(v, pluginID)
@@ -73,7 +75,7 @@ func stage(t *testing.T, v domain.Vault, name, content string) {
 
 func isStaged(t *testing.T, v domain.Vault, name string) bool {
 	t.Helper()
-	reader, err := derivedfile.PluginStores{}.Open(v, syncer)
+	reader, err := derivedfile.PluginStores{}.OpenWriter(v, syncer)
 	if err != nil {
 		t.Fatal(err)
 	}

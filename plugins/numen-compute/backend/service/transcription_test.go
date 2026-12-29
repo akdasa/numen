@@ -133,8 +133,7 @@ func (w *transcription) holdRecordings(t *testing.T) (release func()) {
 }
 
 func newTranscriptVersion(path, content string) domain.TextVersion {
-	key := domain.HashContent([]byte(content))
-	return domain.TextVersion{Path: path, PluginID: transcribe.PluginID, Key: key, File: key + ".jsonl"}
+	return domain.TextVersion{Path: path, PluginID: transcribe.PluginID, Key: domain.HashContent([]byte(content)), Kind: "transcript"}
 }
 
 func TestTheCommandSendsTheRecordingAsItIsAndWritesTheTranscriptOfTheServer(t *testing.T) {
@@ -147,10 +146,12 @@ func TestTheCommandSendsTheRecordingAsItIsAndWritesTheTranscriptOfTheServer(t *t
 	if len(puts) != 1 || puts[0].Path != lecture || puts[0].Kind != "transcript" {
 		t.Fatalf("the versions put are %+v, want one transcript of the lecture", puts)
 	}
-	want := `{"text":"The spring tide comes twice a month.\n","selector":{"t":[0.24,2.5]}}` + "\n" +
-		`{"text":"The moon pulls the sea.\n","selector":{"t":[3.1,5.75]}}` + "\n"
-	if text := w.space.Folder.GetFile(puts[0].File); text != want {
-		t.Errorf("the transcript reads\n%s\nwant\n%s", text, want)
+	want := []domain.TextSegment{
+		{Text: "The spring tide comes twice a month.\n", Selector: `{"t":[0.24,2.5]}`},
+		{Text: "The moon pulls the sea.\n", Selector: `{"t":[3.1,5.75]}`},
+	}
+	if !slices.Equal(puts[0].Segments, want) {
+		t.Errorf("the transcript is %+v, want %+v", puts[0].Segments, want)
 	}
 	sent := w.stand.ListListenRequests()
 	if len(sent) != 1 || string(sent[0].Body) != lectureSound || sent[0].ContentType != "audio/mpeg" {

@@ -1,13 +1,15 @@
-package hostendpoint
+package textwire_test
 
 import (
 	"testing"
 
 	"github.com/jiva-studio/numen/libs/shared/note/domain"
+
+	"github.com/jiva-studio/numen/libs/core/kernel/internal/adapterlib/wire/textwire"
 )
 
 func TestWriteSegmentsCarriesTextHeadingAndSelector(t *testing.T) {
-	got := writeSegments([]domain.TextSegment{
+	got := textwire.WriteSegments([]domain.TextSegment{
 		{Text: "one ", Heading: "Intro", Selector: `{"page":3,"boxes":[[0.1,0.2,0.3,0.4]]}`},
 		{Text: "two", Selector: `{"t":[1.5,3]}`},
 	})
@@ -16,11 +18,11 @@ func TestWriteSegmentsCarriesTextHeadingAndSelector(t *testing.T) {
 	}
 }
 
-func TestWriteVersionCarriesTheSourceKindAndFile(t *testing.T) {
-	got := writeVersion(domain.TextVersion{
-		Path: "a.mp3", PluginID: "p.x", Key: "k", Source: "q.y/s", Kind: "transcript", File: "k.jsonl", InputHash: "s", TextHash: "h",
+func TestWriteVersionCarriesTheSourceKindAndPartialState(t *testing.T) {
+	got := textwire.WriteVersion(domain.TextVersion{
+		Path: "a.mp3", PluginID: "p.x", Key: "k", Source: "q.y/s", Kind: "transcript", InputHash: "s", TextHash: "h", IsPartial: true,
 	})
-	if got.GetId() != "p.x/k" || got.GetSourceVersionId() != "q.y/s" || got.GetKind() != "transcript" || got.GetFile() != "k.jsonl" {
+	if got.GetId() != "p.x/k" || got.GetSourceVersionId() != "q.y/s" || got.GetKind() != "transcript" || !got.GetIsPartial() {
 		t.Fatalf("got %+v", got)
 	}
 }

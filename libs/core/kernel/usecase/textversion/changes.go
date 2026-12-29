@@ -17,9 +17,10 @@ type liveKey struct {
 }
 
 // Changes reports to a listener the files whose versions changed, or whose live version changed with
-// the file's content or the note's properties.
+// the file's content or the note's properties, and the vaults whose files of texts changed.
 type Changes struct {
-	texts liveTexts
+	texts     liveTexts
+	textFiles VaultReport
 
 	mu       sync.Mutex
 	listener textdomain.VersionListener
@@ -32,10 +33,14 @@ type liveTexts interface {
 }
 
 // NewChanges returns the reporter of the files whose versions changed, over the texts that tell
-// which version is live. No listener is notified until SetListener is called.
-func NewChanges(texts *Texts) *Changes {
-	return &Changes{texts: texts, listener: noListener{}, lives: map[liveKey]domain.TextVersionID{}}
+// which version is live. No listener is notified until SetListener is called. textFiles receives the vaults whose files
+// of texts changed on this device.
+func NewChanges(texts *Texts, textFiles VaultReport) *Changes {
+	return &Changes{texts: texts, textFiles: textFiles, listener: noListener{}, lives: map[liveKey]domain.TextVersionID{}}
 }
+
+// ReportTextFiles wakes the plugins that send the files of the vault to other devices.
+func (u *Changes) ReportTextFiles(vaultID domain.VaultID) { u.textFiles(vaultID) }
 
 type noListener struct{}
 
@@ -71,7 +76,7 @@ func (u *Changes) notify(v domain.Vault, path string) {
 // ReportFilesChanged reports to the listener each changed file whose live version is not the one last
 // found for it: a version became live or stopped being live because the file's content or the
 // note's properties changed. A file with versions whose live version was not found before is
-// reported; a file with no versions is not.
+// reported; a file that has no versions and had none live is not.
 func (u *Changes) ReportFilesChanged(ctx context.Context, v domain.Vault, paths []string) error {
 	var failures []error
 	for _, path := range paths {
@@ -96,9 +101,10 @@ func (u *Changes) updateLiveVersion(ctx context.Context, v domain.Vault, path st
 	key := liveKey{vault: v.ID, path: path}
 	if len(versions) == 0 {
 		u.mu.Lock()
+		defer u.mu.Unlock()
+		previous := u.lives[key]
 		delete(u.lives, key)
-		u.mu.Unlock()
-		return false, nil
+		return previous != "", nil
 	}
 	var liveID domain.TextVersionID
 	if hasLive {

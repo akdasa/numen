@@ -2,6 +2,7 @@ package indexing
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jiva-studio/numen/libs/core/kernel/domain/chunking"
 	"github.com/jiva-studio/numen/libs/core/kernel/domain/vaultreading"
@@ -22,32 +23,34 @@ const sourcesPerQuery = 100
 // The first records every file of the vault, without opening it. The second reads the live text of every
 // file that has text and needs it, and cuts it into chunks, one write per file.
 type Index struct {
-	readers  vaultport.VaultReaders
-	sources  sourceport.SourceRepository
-	versions OrphanVersions
-	queries  sourceQueries
-	texts    textport.Readers
+	readers vaultport.VaultReaders
+	sources sourceport.SourceRepository
+	queries sourceQueries
+	texts   textport.Readers
 
 	sizes              chunking.Sizes
 	legibility         chunking.Legibility
 	shouldRebuildIndex bool
 
-	errorHandler window.ErrorHandler
-	readNote     func(ctx context.Context, v domain.Vault, path string) error
+	removeLostTexts func(ctx context.Context, v domain.Vault) error
+	errorHandler    window.ErrorHandler
+	readNote        func(ctx context.Context, v domain.Vault, path string) error
 }
 
 // IndexDeps is what NewIndex takes: the vault readers, the source repository that stores sources and chunks,
 // the queries that report which sources the index records, which still need text and the text kept for the
 // ones that left, the text readers, the sizes and the legibility of a cut, and whether the index is rebuilt.
-// Nil Texts means no file has text. Versions deletes the text versions of the files that left the vault; nil deletes none.
+// Nil Texts means no file has text, and nil DeleteLostTexts deletes no text. DeleteLostTexts is called
+// once the index holds every file of a vault.
 type IndexDeps struct {
-	Readers  vaultport.VaultReaders
-	Sources  sourceport.SourceRepository
-	Versions OrphanVersions
-	Records  SourceRecords
-	Backlog  SourceBacklog
-	Lookup   RemovalLookup
-	Texts    textport.Readers
+	Readers vaultport.VaultReaders
+	Sources sourceport.SourceRepository
+	Records SourceRecords
+	Backlog SourceBacklog
+	Lookup  RemovalLookup
+	Texts   textport.Readers
+
+	DeleteLostTexts func(ctx context.Context, v domain.Vault) error
 
 	Sizes              chunking.Sizes
 	Legibility         chunking.Legibility
@@ -57,12 +60,8 @@ type IndexDeps struct {
 // NewIndex creates an Index. The result ignores the errors a pass reports and reads no note again before it
 // is cut; NewHandlingIndex adds both.
 func NewIndex(d IndexDeps) Index {
-	versions := d.Versions
-	if versions == nil {
-		versions = noOrphanVersions{}
-	}
 	return Index{
-		readers: d.Readers, sources: d.Sources, versions: versions, texts: d.Texts,
+		readers: d.Readers, sources: d.Sources, texts: d.Texts, removeLostTexts: d.DeleteLostTexts,
 		sizes: d.Sizes, legibility: d.Legibility, shouldRebuildIndex: d.ShouldRebuildIndex,
 		queries: sourceQueries{records: d.Records, backlog: d.Backlog, lookup: d.Lookup},
 	}
@@ -106,7 +105,20 @@ func (u Index) run(
 	if err != nil {
 		return res, err
 	}
-	return res, newCutter(u, onProgress, isSkipped).cut(ctx, v, on, noteStats, notePaths, &res)
+	if err := newCutter(u, onProgress, isSkipped).cut(ctx, v, on, noteStats, notePaths, &res); err != nil {
+		return res, err
+	}
+	return res, u.deleteLostTexts(ctx, v)
+}
+
+func (u Index) deleteLostTexts(ctx context.Context, v domain.Vault) error {
+	if u.removeLostTexts == nil {
+		return nil
+	}
+	if err := u.removeLostTexts(ctx, v); err != nil {
+		return fmt.Errorf("delete the texts of the removed files of %s: %w", v.Name, err)
+	}
+	return nil
 }
 
 // IndexOne brings a single file's chunks up to date with its live text

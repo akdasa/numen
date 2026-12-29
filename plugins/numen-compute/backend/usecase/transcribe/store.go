@@ -3,6 +3,7 @@ package transcribe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jiva-studio/numen/libs/plugin/sdk-go/host"
@@ -10,14 +11,19 @@ import (
 	"github.com/jiva-studio/numen/plugins/numen-compute/backend/domain/transcript"
 )
 
-// fileExtension ends the name of a transcript in the plugin's folder: `<hash of the recording>.jsonl`.
-const fileExtension = ".jsonl"
+// Folder is the plugin's folder of the store of a vault. The answer of the server is in it from the moment it came until
+// the host has the transcript.
+type Folder interface {
+	Read(ctx context.Context, name string) ([]byte, error)
+	Write(ctx context.Context, name string, content []byte) error
+	Delete(ctx context.Context, name string) error
+}
 
-// Vault is where the transcripts of one vault are kept: the plugin's folder in its store, its text
-// versions and the format of the selectors of the transcripts.
+// Vault is where the transcripts of one vault are kept: its text versions, the plugin's folder of its store and the format
+// of the transcripts.
 type Vault struct {
-	Folder Folder
 	Texts  host.TextVersions
+	Folder Folder
 	Format TextFormat
 }
 
@@ -46,9 +52,6 @@ func (v Vault) findDoneVersion(ctx context.Context, path string) (domain.TextVer
 }
 
 func isTranscript(version domain.TextVersion) bool {
-	if version.PluginID == PluginID {
-		return version.File == version.Key+fileExtension
-	}
 	return version.Kind == textKind
 }
 
@@ -56,46 +59,59 @@ func isTranscript(version domain.TextVersion) bool {
 type job struct {
 	path  string
 	hash  string
+	size  int64
 	key   string
 	vault Vault
 }
 
-func (j job) getFileName() string { return j.key + fileExtension }
-
 func (j job) hasTranscript(ctx context.Context) (bool, error) {
-	_, err := j.vault.Folder.Read(ctx, j.getFileName())
-	if errors.Is(err, host.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func (j job) putKeptVersion(ctx context.Context) (bool, error) {
-	isKept, err := j.hasTranscript(ctx)
-	if err != nil || !isKept {
+	listing, err := j.vault.Texts.ListVersions(ctx, j.path)
+	if err != nil {
 		return false, err
 	}
-	return true, j.putVersionOnce(ctx)
+	for _, version := range listing.Versions {
+		if version.Key == j.key && version.PluginID == PluginID && !version.IsPartial {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
-func (j job) putVersionOnce(ctx context.Context) error {
-	listing, err := j.vault.Texts.ListVersions(ctx, j.path)
+func (j job) putVersion(ctx context.Context, segments []domain.TextSegment) error {
+	_, err := j.vault.Texts.PutVersion(ctx, host.TextPut{
+		Path: j.path, Key: j.key, Source: "", SourceProperty: domain.TextSourceProperty{}, Kind: textKind, InputHash: j.hash, InputSize: j.size,
+		KeptSegmentCount: 0, Segments: segments, IsPartial: false,
+	})
+	return err
+}
+
+func (j job) getAnswerName() string { return j.key + ".answer.json" }
+
+func (j job) readAnswer(ctx context.Context) ([]transcript.Cue, bool, error) {
+	raw, err := j.vault.Folder.Read(ctx, j.getAnswerName())
+	if errors.Is(err, host.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read the answer for %s: %w", j.path, err)
+	}
+	cues, err := j.vault.Format.ParseAnswer(raw)
+	if err != nil {
+		return nil, false, j.deleteAnswer(ctx)
+	}
+	return cues, true, nil
+}
+
+func (j job) writeAnswer(ctx context.Context, cues []transcript.Cue) error {
+	raw, err := j.vault.Format.EncodeAnswer(cues)
 	if err != nil {
 		return err
 	}
-	for _, version := range listing.Versions {
-		if version.Key == j.key && version.PluginID == PluginID && version.File == j.getFileName() {
-			return nil
-		}
-	}
-	return j.putVersion(ctx)
+	return j.vault.Folder.Write(ctx, j.getAnswerName(), raw)
 }
 
-func (j job) putVersion(ctx context.Context) error {
-	_, err := j.vault.Texts.PutVersion(ctx, host.TextPut{
-		Path: j.path, Key: j.key, Source: "", SourceProperty: domain.TextSourceProperty{}, Kind: textKind, InputHash: j.hash, File: j.getFileName(),
-	})
-	return err
+func (j job) deleteAnswer(ctx context.Context) error {
+	return j.vault.Folder.Delete(ctx, j.getAnswerName())
 }
 
 func getSegments(format TextFormat, cues []transcript.Cue) ([]domain.TextSegment, error) {

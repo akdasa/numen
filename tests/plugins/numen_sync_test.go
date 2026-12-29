@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -105,9 +108,71 @@ func TestSyncDoesNotSendADownloadedFileAgain(t *testing.T) {
 	}
 }
 
+func TestSyncMakesABookSearchableWithoutItsReader(t *testing.T) {
+	const book, words = "Tides.epub", "The tide comes in twice a day and covers the path along the lower rocks."
+	reading := []string{epubReaderPlugin, embeddingsPlugin, llmConnectionsPlugin}
+	first, second := startSyncedPair(t, map[string]string{book: createBook(t, words)}, reading, reading[1:])
+	var isEmbedded atomic.Bool
+	// The address of the server is a part of the recipe of a vector, so both devices use one server.
+	server := startEmbeddingServer(t, func(text string) bool { return isEmbedded.Load() && strings.Contains(text, words) })
+	first.connectEmbeddings(t, server)
+	first.waitForVectors(t, "1")
+	// The core writes the vectors into their files when it ends.
+	first.restart(t)
+	second.waitForFileInCloud(t, book)
+	second.waitForDataFile(t, "texts/*.text.gz")
+	second.waitForDataFile(t, "embeddings/*.db")
+	// The core reads every file that arrived when it starts.
+	second.restart(t)
+	isEmbedded.Store(true)
+	second.connectEmbeddings(t, server)
+	second.waitForVectors(t, "1")
+
+	for query, mode := range map[string]string{"When does the ocean rise?": "SEARCH_MODE_MEANING", "lower rocks": "SEARCH_MODE_WORDS"} {
+		want, got := first.searchText(t, query, mode), second.searchText(t, query, mode)
+		if len(got) == 0 || got[0].Path != book || !slices.Equal(got, want) {
+			t.Errorf("%q found %+v without the reader, want %+v", query, got, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(second.vault, book)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the book was downloaded: %v", err)
+	}
+}
+
+type foundText struct {
+	Path     string `json:"path"`
+	Text     string `json:"text"`
+	Selector string `json:"selector"`
+}
+
+func (c *core) searchText(t *testing.T, query, mode string) []foundText {
+	t.Helper()
+	var found struct {
+		Results []foundText `json:"results"`
+	}
+	if err := c.call(t.Context(), "numen.v1.SearchService/SearchText", map[string]string{"query": query, "mode": mode}, &found); err != nil {
+		t.Fatal(err)
+	}
+	return found.Results
+}
+
+func (c *core) waitForDataFile(t *testing.T, mask string) {
+	t.Helper()
+	waitFor(t, "a file "+mask, func(context.Context) error {
+		names, err := filepath.Glob(filepath.Join(c.vault, ".numen", mask))
+		if err == nil && len(names) == 0 {
+			err = fs.ErrNotExist
+		}
+		return err
+	})
+}
+
 func startTwoSyncedComputers(t *testing.T, notes map[string]string, otherPlugins ...string) (*core, *core) {
 	t.Helper()
-	stand := readSyncStand(t)
+	return startSyncedPair(t, notes, otherPlugins, otherPlugins)
+}
+
+func getSyncPlugins(stand syncStand, others []string) map[string]map[string]any {
 	plugins := map[string]map[string]any{
 		accountPlugin: {"server": stand.accountServer},
 		syncPlugin: {
@@ -115,17 +180,22 @@ func startTwoSyncedComputers(t *testing.T, notes map[string]string, otherPlugins
 			"syncIntervalSeconds": 1, "removalDelaySeconds": 1,
 		},
 	}
-	for _, name := range otherPlugins {
+	for _, name := range others {
 		plugins[name] = nil
 	}
+	return plugins
+}
 
-	first := startCore(t, notes, plugins)
+func startSyncedPair(t *testing.T, notes map[string]string, ofFirst, ofSecond []string) (*core, *core) {
+	t.Helper()
+	stand := readSyncStand(t)
+	first := startCore(t, notes, getSyncPlugins(stand, ofFirst))
 	words := first.createIdentity(t)
 	first.restart(t)
 	first.buyPlan(t, stand)
 	first.connectVault(t, map[string]any{"mode": "new"})
 
-	second := startCore(t, nil, plugins)
+	second := startCore(t, nil, getSyncPlugins(stand, ofSecond))
 	second.restoreIdentity(t, words)
 	second.restart(t)
 	second.connectVault(t, map[string]any{"mode": "existing", "remoteId": second.waitForSyncedVault(t, "garden")})

@@ -10,6 +10,7 @@ import (
 	"github.com/jiva-studio/numen/libs/shared/note/edit"
 
 	"github.com/jiva-studio/numen/libs/core/kernel/domain/text"
+	"github.com/jiva-studio/numen/libs/core/kernel/port/machineport"
 	"github.com/jiva-studio/numen/libs/core/kernel/port/vaultport"
 )
 
@@ -21,9 +22,20 @@ const racyWindow = 2 * time.Second
 // GetContentHash returns domain.HashContent of the file at the path as it is now.
 // A recorded hash whose stat equals the file's is returned without opening the
 // file; otherwise the file is hashed from a stream and recorded with the stat.
+// A file the vault lists and does not hold has the hash it is listed with.
 // A file the vault ignores has no index row and is hashed without a record.
 // The record is a cache: a hash that cannot be recorded is returned all the same.
 func (u *Texts) GetContentHash(ctx context.Context, v domain.Vault, path string) (string, error) {
+	return u.records.hashes.getContentHash(ctx, v, path)
+}
+
+type contentHasher struct {
+	stores  VersionStores
+	readers vaultport.VaultReaders
+	clock   machineport.Clock
+}
+
+func (u contentHasher) getContentHash(ctx context.Context, v domain.Vault, path string) (string, error) {
 	reader, err := u.readers.Open(v)
 	if err != nil {
 		return "", err
@@ -34,6 +46,9 @@ func (u *Texts) GetContentHash(ctx context.Context, v domain.Vault, path string)
 	}
 	if err != nil {
 		return "", markFileFailure(ctx, err)
+	}
+	if stat.Hash != "" {
+		return stat.Hash, nil
 	}
 	hashes, err := u.stores.OpenContentHashes(v)
 	if err != nil {

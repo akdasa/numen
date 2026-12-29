@@ -2,7 +2,9 @@ package textversion
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/jiva-studio/numen/libs/shared/note/domain"
@@ -17,17 +19,18 @@ import (
 // Texts reads the versions of vault files and their text, and tells which version is live for the
 // content a file has.
 type Texts struct {
-	stores  VersionStores
-	files   TextFileStores
-	readers vaultport.VaultReaders
-	clock   machineport.Clock
+	records textRecords
 	live    live
 }
 
 func NewTexts(
 	stores VersionStores, files TextFileStores, readers vaultport.VaultReaders, clock machineport.Clock,
 ) *Texts {
-	return &Texts{stores: stores, files: files, readers: readers, clock: clock, live: live{files: files, readers: readers}}
+	hashes := contentHasher{stores: stores, readers: readers, clock: clock}
+	return &Texts{
+		records: textRecords{stores: stores, files: files, readers: readers, hashes: hashes},
+		live:    live{files: files, readers: readers},
+	}
 }
 
 // LiveVersions is the versions recorded for a file and the live one among them, where there is one.
@@ -38,15 +41,11 @@ type LiveVersions struct {
 }
 
 // FindLive lists the versions recorded for the file at the path and finds the live one among them, for
-// the content the file has now. A file with no versions has none live and its content is not read.
+// the content the file has now. A file with no versions has none live.
 func (u *Texts) FindLive(ctx context.Context, v domain.Vault, path string) (LiveVersions, error) {
-	versions, err := getVersions(ctx, u.stores, v, path)
+	versions, contentHash, err := u.records.listFileVersions(ctx, v, path)
 	if err != nil || len(versions) == 0 {
 		return LiveVersions{Versions: versions}, err
-	}
-	contentHash, err := u.GetContentHash(ctx, v, path)
-	if err != nil {
-		return LiveVersions{Versions: versions}, fmt.Errorf("read %s: %w", path, err)
 	}
 	live, hasLive, err := u.live.find(ctx, v, path, versions, contentHash)
 	return LiveVersions{Versions: versions, Live: live, HasLive: hasLive}, err
@@ -54,7 +53,7 @@ func (u *Texts) FindLive(ctx context.Context, v domain.Vault, path string) (Live
 
 // GetLiveText is the text of the file's live version, or textdomain.ErrNoText.
 func (u *Texts) GetLiveText(ctx context.Context, v domain.Vault, path, contentHash string) (domain.VersionText, error) {
-	versions, err := getVersions(ctx, u.stores, v, path)
+	versions, err := u.records.listContentVersions(ctx, v, path, contentHash)
 	if err != nil {
 		return domain.VersionText{}, err
 	}
@@ -72,11 +71,11 @@ func (u *Texts) GetLiveText(ctx context.Context, v domain.Vault, path, contentHa
 // plugin that made it is enabled. A version the file has not, or whose file
 // changed since it was recorded, is textdomain.ErrNoText.
 func (u *Texts) GetVersionText(ctx context.Context, v domain.Vault, path string, id domain.TextVersionID) (domain.VersionText, error) {
-	versions, err := getVersions(ctx, u.stores, v, path)
+	versions, _, err := u.records.listFileVersions(ctx, v, path)
 	if err != nil {
 		return domain.VersionText{}, err
 	}
-	i := indexOf(versions, id)
+	i := slices.IndexFunc(versions, func(one domain.TextVersion) bool { return one.GetID() == id })
 	if i < 0 {
 		return domain.VersionText{}, fmt.Errorf("%w: version %s of %s", textdomain.ErrNoText, id, path)
 	}
@@ -133,11 +132,14 @@ func (u *Texts) GetTextRange(ctx context.Context, v domain.Vault, path string, i
 }
 
 func (u *Texts) readText(ctx context.Context, v domain.Vault, version domain.TextVersion) (domain.VersionText, error) {
-	files, err := u.files.Open(v)
+	files, err := u.records.files.Open(v)
 	if err != nil {
 		return domain.VersionText{}, err
 	}
-	file, err := files.ReadTextFile(ctx, version.PluginID, version.File)
+	file, err := files.ReadTextFile(ctx, version.File)
+	if errors.Is(err, textdomain.ErrDamagedFile) || errors.Is(err, textdomain.ErrNewerFile) {
+		return domain.VersionText{}, fmt.Errorf("%w: %w", textdomain.ErrNoText, err)
+	}
 	if err != nil {
 		return domain.VersionText{}, fmt.Errorf("read text %s of %s: %w", version.GetID(), version.Path, err)
 	}

@@ -1,5 +1,5 @@
-// Package recognition reads the text of a scanned file with the recognizer, keeps it in the plugin's
-// folder of the vault's store, and reports it to the host as a positioned text version. A launcher starts
+// Package recognition reads the text of a scanned file with the recognizer and puts it to the host as
+// a positioned text version. A launcher starts
 // recognitions that run until they end or the launcher is closed.
 package recognition
 
@@ -52,8 +52,7 @@ type Files interface {
 	GetVault(ctx context.Context) (domain.Vault, error)
 }
 
-// Folder is the part of the plugin's folder in the store of a vault that a recognition keeps its progress and
-// its text in.
+// Folder is the part of the plugin's folder in the store of a vault that a recognition keeps its progress in.
 type Folder interface {
 	host.StoreWriter
 	Read(ctx context.Context, name string) ([]byte, error)
@@ -68,7 +67,7 @@ type RecordFormat interface {
 }
 
 // Host is what a recognition works through: the vaults the file is read from, the plugin's folder
-// the text is stored in, the text versions it is reported to, the queue it runs in, the documents
+// its progress is kept in, the text versions it is put to, the queue it runs in, the documents
 // it reads pages of, and the format of its progress.
 type Host struct {
 	GetVault  func(domain.VaultID) Files
@@ -358,7 +357,7 @@ func (r *Recognition) recognize(ctx context.Context, on reach, req Request, task
 	if err := r.readPages(ctx, pageReader{doc: doc, recognizer: recognizer, dpi: model.DPI, store: on.store, task: task}, rec); err != nil {
 		return Result{}, keepFailure(ctx, on.store, on.format, rec, err)
 	}
-	return putVersion(ctx, on, rec)
+	return putVersion(ctx, on, rec, int64(len(raw)))
 }
 
 func keepOrRestart(rec *progress.Record, path, inputHash string, model scan.Model, pageCount int) *progress.Record {
@@ -425,7 +424,7 @@ func (r *Recognition) readPages(ctx context.Context, on pageReader, rec *progres
 	return nil
 }
 
-func putVersion(ctx context.Context, on reach, rec *progress.Record) (Result, error) {
+func putVersion(ctx context.Context, on reach, rec *progress.Record, inputSize int64) (Result, error) {
 	store := on.store
 	text, err := getText(on.format, rec)
 	if err != nil {
@@ -441,12 +440,9 @@ func putVersion(ctx context.Context, on reach, rec *progress.Record) (Result, er
 		}
 		return Result{Pages: rec.PageCount, IsEmpty: true}, nil
 	}
-	file := progress.GetVersionName(rec.Path)
-	if err := host.WriteText(ctx, store, file, text.GetSegments()); err != nil {
-		return Result{}, err
-	}
 	_, err = on.texts.PutVersion(ctx, host.TextPut{
-		Path: rec.Path, Key: VersionKey, Source: "", Kind: progress.TextKind, InputHash: rec.InputHash, File: file,
+		Path: rec.Path, Key: VersionKey, Source: "", Kind: progress.TextKind, InputHash: rec.InputHash, InputSize: inputSize,
+		KeptSegmentCount: 0, Segments: text.GetSegments(), IsPartial: false,
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("report the recognition of %s: %w", rec.Path, err)
