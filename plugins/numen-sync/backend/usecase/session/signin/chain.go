@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	identitylib "github.com/jiva-studio/numen/libs/shared/identity"
 	domain "github.com/jiva-studio/numen/plugins/numen-sync/backend/domain/session"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/ports"
 )
@@ -23,6 +24,15 @@ func readIdentity(ctx context.Context, identity Identity) (domain.Identity, erro
 	ctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	defer cancel()
 	return identity.GetPublicIdentity(ctx)
+}
+
+func isJoinPending(presented, head []byte) bool {
+	mine, err := identitylib.ParseChain(presented)
+	if err != nil {
+		return false
+	}
+	account, err := identitylib.ParseChain(head)
+	return err == nil && !mine.HasSameGenesis(account)
 }
 
 func waitForOtherChain(ctx context.Context, identity Identity, clock ports.Clock, presented []byte) error {
