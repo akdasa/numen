@@ -62,7 +62,7 @@ import { startShippedPlugins } from './plugins/startShippedPlugins'
 const LIMIT_KEY = 'limit'
 
 /** The domain APIs wired over the single core transport started for the app. */
-interface MobileServices {
+interface MobileServices extends Pick<ReturnType<typeof createSettingsServices>, 'historyData'> {
   readonly wire: { readonly origin: string; readonly token: string }
   readonly close: () => Promise<void>
   readonly notes: NoteApi

@@ -70,12 +70,22 @@ export function createHistoryTimeline(deps: {
   const clock = createDayClock()
   let vaultId = ''
   let watching: Disposable | undefined
+  let received: Disposable | undefined
 
   const load = (isReset: boolean) =>
     runInBackground(
       pages.requests.load({ vaultId, path: '', source: 'all' }, isReset),
       pages.requests.fail,
     )
+  const refresh = () =>
+    runInBackground(
+      pages.requests.refresh({ vaultId, path: '', source: 'all' }),
+      pages.requests.fail,
+    )
+  const watchReceived = () => {
+    received?.dispose()
+    received = deps.history?.watchChanges(vaultId, refresh)
+  }
   const status = computed<TimelineStatus>(() => {
     if (pages.phase.value === 'unavailable') return 'unavailable'
     if (pages.isLoading.value || pages.phase.value === 'loading') return 'loading'
@@ -98,7 +108,8 @@ export function createHistoryTimeline(deps: {
       loadOlder: () => {
         if (status.value === 'ready' && pages.hasMore.value) load(false)
       },
-      retry: () => load(pages.loaded.value.length === 0),
+      // A list that is there lacks the newest changes after a failed refresh, so it is listed again.
+      retry: () => (pages.loaded.value.length === 0 ? load(true) : refresh()),
       openFile: deps.openFile,
     },
     start: () => {
@@ -107,12 +118,15 @@ export function createHistoryTimeline(deps: {
         if (!current || current.id === vaultId) return
         vaultId = current.id
         load(true)
+        watchReceived()
       })
     },
     stop: () => {
       clock.stop()
       watching?.dispose()
       watching = undefined
+      received?.dispose()
+      received = undefined
       pages.requests.cancel()
     },
   }

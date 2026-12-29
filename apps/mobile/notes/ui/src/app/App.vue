@@ -73,6 +73,7 @@ const settingsApis = computed<SettingsApis | undefined>(() =>
         cloudData: services.value.account.cloudData,
         search: services.value.searchSettings,
         chatSettings: services.value.chatSettings,
+        historyData: services.value.historyData,
         timer: services.value.device.timer,
         tabTransition,
         appLanguage,

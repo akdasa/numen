@@ -3,6 +3,7 @@
  */
 import { ref, shallowRef } from 'vue'
 import {
+  asValue,
   formatErrorMessage,
   type HistoryChange,
   type HistoryHost,
@@ -14,6 +15,25 @@ export type HistoryPhase = 'loading' | 'ready' | 'failed' | 'unavailable'
 
 /** Where the pages of changes are read from, and the vault and filter they are read for. */
 export type PageQuery = Omit<HistoryQuery, 'before' | 'limit'>
+
+async function listNewest(
+  history: HistoryHost,
+  query: PageQuery,
+  { pageSize, wanted }: { pageSize: number; wanted: number },
+  isOutdated: () => boolean,
+) {
+  let rows: readonly HistoryChange[] = []
+  let isFull = true
+  while (isFull && rows.length < wanted) {
+    const before = rows.at(-1)?.id ?? 0
+    const answer = await history.listChanges({ ...query, before, limit: pageSize })
+    if (isOutdated()) return undefined
+    if (!answer.ok) return answer
+    rows = [...rows, ...answer.value]
+    isFull = answer.value.length === pageSize
+  }
+  return asValue({ rows, isFull })
+}
 
 export function createChangePages(history: HistoryHost | undefined, pageSize: number) {
   const loaded = shallowRef<readonly HistoryChange[]>([])
@@ -31,10 +51,10 @@ export function createChangePages(history: HistoryHost | undefined, pageSize: nu
     return ++request
   }
 
-  const showPage = (page: readonly HistoryChange[], isReset: boolean) => {
+  const showPage = (page: readonly HistoryChange[], isReset: boolean, isFull: boolean) => {
     loaded.value = isReset ? page : [...loaded.value, ...page]
     plugins.value = addPlugins(plugins.value, page)
-    hasMore.value = page.length === pageSize
+    hasMore.value = isFull
     phase.value = 'ready'
   }
 
@@ -53,11 +73,31 @@ export function createChangePages(history: HistoryHost | undefined, pageSize: nu
     isResetting = false
     isLoading.value = false
     if (!answer.ok) {
-      phase.value = 'failed'
-      failure.value = describeHistoryFailure(answer.error.error)
+      showFailure(answer.error.error)
       return
     }
-    showPage(answer.value, isReset)
+    showPage(answer.value, isReset, answer.value.length === pageSize)
+  }
+
+  const showFailure = (error: Parameters<typeof describeHistoryFailure>[0]) => {
+    phase.value = 'failed'
+    failure.value = describeHistoryFailure(error)
+  }
+
+  /** Lists again as many changes as are loaded, leaving the list on screen until they arrive. */
+  const refresh = async (query: PageQuery): Promise<void> => {
+    if (!history || query.vaultId === '') return
+    const asked = startReset()
+    const wanted = Math.max(loaded.value.length, pageSize)
+    const listed = await listNewest(history, query, { pageSize, wanted }, () => asked !== request)
+    if (!listed) return
+    isResetting = false
+    isLoading.value = false
+    if (!listed.ok) {
+      showFailure(listed.error.error)
+      return
+    }
+    showPage(listed.value.rows, true, listed.value.isFull)
   }
 
   return {
@@ -69,6 +109,7 @@ export function createChangePages(history: HistoryHost | undefined, pageSize: nu
     plugins,
     requests: {
       load,
+      refresh,
       cancel: () => {
         request++
       },
