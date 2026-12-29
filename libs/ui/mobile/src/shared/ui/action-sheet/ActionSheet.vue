@@ -4,7 +4,7 @@
  *
  * The first card holds, in order, the title, a quieter line, what the default slot draws (a preview, a field), and the
  * items full width, one under another. Given `current`, the items are options, each with its own quieter line where it
- * has one, and the current one is marked with a ground and a check. Otherwise they are actions, the one that removes
+ * has one, and the current one is marked with a ground, and with a check unless it has a lead. Otherwise they are actions, the one that removes
  * something in the alarm colour.
  *
  * One rule for the foot: a sheet that lists actions has them in the card and Cancel alone under it; a sheet that
@@ -17,7 +17,8 @@
  *
  * `isMenu` makes it the menu the floating bar opens: one card rising from the bar, the title for a screen reader only,
  * the items with the lead the `lead` slot draws, the foot actions inside the card (emitted as `foot`), then
- * what the `foot-end` slot draws, and no Cancel.
+ * what the `foot-end` slot draws, and no Cancel. With a `moreLabel` the current item ends in a button of that name that
+ * closes the sheet and is emitted as `more`.
  */
 import { computed, type FunctionalComponent } from 'vue'
 import { DialogContent, DialogOverlay, DialogRoot } from 'reka-ui'
@@ -34,15 +35,21 @@ const props = withDefaults(defineProps<ActionSheetProps>(), {
   doneLabel: '',
   doneTone: undefined,
   isMenu: false,
-  currentLabel: '',
   awayLabel: '',
+  moreLabel: '',
   footActions: () => [],
 })
 
 const isOpen = defineModel<boolean>('open', { default: false })
 
 /* --------------------------------- Events --------------------------------- */
-const emit = defineEmits<{ act: [id: string]; foot: [id: string]; done: []; cancel: [] }>()
+const emit = defineEmits<{
+  act: [id: string]
+  foot: [id: string]
+  more: [id: string]
+  done: []
+  cancel: []
+}>()
 
 const slots = defineSlots<ActionSheetSlots>()
 
@@ -62,6 +69,11 @@ function onAct(id: string): void {
 
 function onFoot(id: string): void {
   emit('foot', id)
+  isOpen.value = false
+}
+
+function onMore(id: string): void {
+  emit('more', id)
   isOpen.value = false
 }
 
@@ -98,10 +110,11 @@ function onCancel(): void {
         <SheetItems
           :items="items"
           :current="current"
-          :current-label="currentLabel"
           :away-label="awayLabel"
+          :more-label="moreLabel"
           :lead="lead"
           @act="onAct"
+          @more="onMore"
         />
         <SheetFoot
           v-if="footActions.length > 0"

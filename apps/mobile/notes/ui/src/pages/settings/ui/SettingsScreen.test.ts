@@ -661,6 +661,18 @@ describe('SettingsScreen with an identity without backup that nothing depends on
 })
 
 describe('SettingsScreen syncing the vaults of the phone', () => {
+  async function nameNewVault(vaultName: string): Promise<void> {
+    await tap('New vault')
+    const name = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="Enter a vault name"]',
+    )
+    if (!name) throw new Error('no name field')
+    name.value = vaultName
+    name.dispatchEvent(new Event('input'))
+    await flushPromises()
+    await tap(`Create vault “${vaultName}”`)
+  }
+
   async function openSync(setup: PhoneSetup = {}) {
     const opened = await openSettings(setup, ['sync'])
     await vi.waitFor(async () => {
@@ -760,14 +772,13 @@ describe('SettingsScreen syncing the vaults of the phone', () => {
     Object.assign(apis.vaults, {
       createSyncedVault: refuse,
       createVault: refuse,
-      removeVaultCopy: refuse,
+      removeVault: refuse,
     })
 
     await screen.get('[data-testid="remote-vault"][data-vault-name="Reading"]').trigger('click')
     await flushPromises()
     await tap('Turn on sync')
-    await tap('New vault')
-    await tap('Create')
+    await nameNewVault('Seeds')
     await screen.get('[data-testid="phone-vault"][data-vault-name="Recipes"]').trigger('click')
     await flushPromises()
     await tap('Remove from this phone')
@@ -783,7 +794,7 @@ describe('SettingsScreen syncing the vaults of the phone', () => {
     expect(getAlerts(screen)).toEqual([])
   })
 
-  it('keeps the reason on the page while the vaults of the phone cannot be listed', async () => {
+  it('reports the reason once when the vaults of the phone cannot be listed', async () => {
     const { apis } = createSettingsPhone()
     const screen = mount(SettingsScreen, {
       props: {
@@ -801,8 +812,8 @@ describe('SettingsScreen syncing the vaults of the phone', () => {
     mounted.push(screen)
     await flushPromises()
 
-    expect(getAlerts(screen)).toEqual(['the vault index is closed'])
-    expect(getFailures(screen)).toEqual([])
+    expect(getAlerts(screen)).toEqual([])
+    expect(getFailures(screen)).toEqual([{ title: 'The vault index is closed', reason: '' }])
   })
 
   it('gets a vault in the cloud onto the phone after the sheet confirms it', async () => {
@@ -857,12 +868,7 @@ describe('SettingsScreen syncing the vaults of the phone', () => {
   it('makes a new synced vault under the name given at the foot of the page', async () => {
     const { screen, plugin } = await openSync()
 
-    await tap('New vault')
-    const name = document.body.querySelector<HTMLInputElement>('input[aria-label="Vault"]')
-    if (!name) throw new Error('no name field')
-    name.value = 'Seeds'
-    name.dispatchEvent(new Event('input'))
-    await tap('Create')
+    await nameNewVault('Seeds')
 
     expect(
       plugin.requests.filter((one) => one.method === 'ConnectVault').map((one) => one.body),
@@ -960,7 +966,31 @@ describe('SettingsScreen with the subscription', () => {
     )
 
     expect(screen.text()).toContain('12.4 GB of 20 GB')
-    expect(getAlerts(screen)).toEqual(['the plans could not be read'])
+    expect(getAlerts(screen)).toEqual([])
+    expect(getFailures(screen)).toEqual([{ title: 'The plans could not be read', reason: '' }])
+  })
+
+  it('reports why the plans could not be read on the page of the subscription alone', async () => {
+    const setup: PhoneSetup = {
+      answers: { ListPlans: new PluginRefusal('unavailable', 'the plans could not be read', 503) },
+    }
+
+    const { screen } = await openSettings(setup, ['sync'])
+
+    expect(getFailures(screen)).toEqual([])
+  })
+
+  it.each([
+    ['cannot buy in Google Play', 'billingUnavailable', []],
+    ['has no connection to Google Play', 'noConnection', ['alert']],
+  ] as const)('shows a card about a phone that %s only for a passing reason', async (_name, failure, cards) => {
+    const { screen } = await openSettings(
+      { subscription: createSubscription('none'), play: { failure } },
+      ['subscription'],
+    )
+
+    expect(screen.findAll('[data-testid="plan"]')).toEqual([])
+    expect(screen.findAll('.notice-card').map(() => 'alert')).toEqual(cards)
   })
 
   it('opens the terms and the privacy policy in the browser', async () => {

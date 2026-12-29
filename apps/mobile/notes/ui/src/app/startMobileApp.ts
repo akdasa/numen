@@ -21,7 +21,6 @@ import type { SearchSettingsApi } from '@/entities/semantic-search'
 import { createPluginHealthApi, type PluginHealthApi } from '@/entities/plugin-health'
 import { createCloudDataApi, type CloudDataApi } from '@/entities/cloud-data'
 import type { SubscriptionApi } from '@/entities/subscription'
-import { createSyncApi, createSyncedData, type SyncApi, type SyncedData } from '@/entities/synced-vault'
 import type { UsageApi } from '@/entities/usage'
 import { createThemeSource, type ThemeSource } from '@/entities/theme'
 import {
@@ -52,6 +51,7 @@ import { createRecoveryWordsApi, type RecoveryWordsApi } from '@/shared/api/reco
 import type { ActionFailure } from '@/shared/lib/actionFailure'
 import { createIdentityApis } from './createIdentityApis'
 import { createMobileAgent } from './createMobileAgent'
+import { createSyncServices, type SyncServices } from './createSyncServices'
 import { createSettingsServices } from './createSettingsServices'
 import { createPhonePluginHost, type PhonePluginHost } from './plugins/createPhonePluginHost'
 import { createPluginTabServices } from '@/features/plugin-tab'
@@ -62,7 +62,7 @@ import { startShippedPlugins } from './plugins/startShippedPlugins'
 const LIMIT_KEY = 'limit'
 
 /** The domain APIs wired over the single core transport started for the app. */
-interface MobileServices extends Pick<ReturnType<typeof createSettingsServices>, 'historyData'> {
+interface MobileServices extends Pick<SyncServices, 'sync' | 'syncedData'>, Pick<ReturnType<typeof createSettingsServices>, 'historyData'> {
   readonly wire: { readonly origin: string; readonly token: string }
   readonly close: () => Promise<void>
   readonly notes: NoteApi
@@ -75,14 +75,13 @@ interface MobileServices extends Pick<ReturnType<typeof createSettingsServices>,
   readonly identity: IdentityApi
   readonly agent: ReturnType<typeof createMobileAgent>
   readonly dictation: DictationApi
-  readonly sync: SyncApi
-  readonly syncedData: SyncedData
   readonly words: RecoveryWordsApi
   readonly menu: {
     readonly vaults: VaultApi
     readonly health: PluginHealthApi
     readonly usage: UsageApi
     readonly subscription: SubscriptionApi
+    readonly sync: SyncServices['vaultSync']
   }
   readonly searchSettings: SearchSettingsApi
   readonly chatSettings: ChatSettingsApi
@@ -173,7 +172,7 @@ function createAccount(
 /** Starts the native core once, wires the domain APIs over its single transport and starts the shipped plugins. */
 export async function startMobileApp(): Promise<MobileServices> {
   const core = await startCore()
-  const { transport, plugins, wire, dir } = core
+  const { transport, wire, dir } = core
   const clients = createMobileClients(transport)
   const { identity, storage, usage, subscription, purchases } = createIdentityApis(clients, core)
   const health = createPluginHealthApi(transport)
@@ -217,7 +216,7 @@ export async function startMobileApp(): Promise<MobileServices> {
     settings: pluginSettings.api,
     storage,
   })
-  const sync = createSyncApi(plugins, core.syncService, () => openVault.value.id)
+  const { sync, syncedData, vaultSync } = createSyncServices(core, () => openVault.value.id, storage)
   return {
     wire,
     close: async (): Promise<void> => {
@@ -238,8 +237,8 @@ export async function startMobileApp(): Promise<MobileServices> {
     agent: createMobileAgent(core, () => openVault.value.id, readLimitLine, clients.search),
     dictation: createDictationApi(clients.connectionCalls, NumenCore, readLimitLine),
     sync,
-    syncedData: createSyncedData(sync),
-    menu: { vaults, health, usage, subscription },
+    syncedData,
+    menu: { vaults, health, usage, subscription, sync: vaultSync },
     openVault,
     themes,
     words: createRecoveryWordsApi(),

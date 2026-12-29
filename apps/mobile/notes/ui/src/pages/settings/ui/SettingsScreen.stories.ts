@@ -204,10 +204,9 @@ export const SyncNewVault: Story = {
   play: async ({ canvasElement }) => {
     const canvas = getCanvas(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'New vault' }))
-    const name = await within(document.body).findByRole('textbox', { name: 'Vault' })
-    await userEvent.clear(name)
+    const name = await canvas.findByRole('searchbox', { name: 'Enter a vault name' })
     await userEvent.type(name, 'Seeds')
-    await userEvent.click(within(document.body).getByRole('button', { name: 'Create' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Create vault “Seeds”' }))
     await expect(await canvas.findByRole('button', { name: /Seeds/ })).toBeVisible()
   },
 }

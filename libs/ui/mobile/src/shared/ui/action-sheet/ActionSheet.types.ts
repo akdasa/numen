@@ -31,8 +31,8 @@ export interface ActionSheetProps {
   doneLabel?: string
   doneTone?: 'alarm' | undefined
   isMenu?: boolean
-  currentLabel?: string
   awayLabel?: string
+  moreLabel?: string
   footActions?: readonly SheetFootAction[]
 }
 

@@ -64,12 +64,14 @@ type Machine struct {
 	ResolvedCompute machinedomain.ResolvedCompute
 }
 
-// Config holds the launch settings and the resolved machine plan.
+// Config holds the launch settings and the resolved machine plan. HasNoTrash is set for a device without a trash that a
+// person can open: the folder of an erased vault is deleted.
 type Config struct {
 	Paths
 	ShouldRebuildIndex bool
 	SafeMode           bool
 	Absent             bool
+	HasNoTrash         bool
 	Scales             Scales
 	HistorySize        int64
 	machine            Machine
