@@ -27,7 +27,7 @@ func writeSearchState(page searchqueryusecase.Page) (*v1.SearchState, error) {
 	return &v1.SearchState{
 		Id: string(r.ID), IsRunning: r.IsRunning, IsPartial: r.IsPartial, IsStale: page.IsStale,
 		Progress: &v1.SearchProgress{Step: searchrun.GetStepName(r.Step)},
-		Results:  results, Errors: writeSearchProblems(r.Errors), Warnings: r.Results.Warnings,
+		Results:  results, Errors: writeSearchProblems(r.Errors), Warnings: writeSearchWarnings(r.Results.Warnings),
 		NextPageToken: page.NextPageToken, TotalResults: checkedint.ClampInt32(page.TotalResults),
 		Reranks: writeSearchReranks(r.Results.Reranks), ScoreKind: getScoreKindName(r.Results.ScoreKind),
 		Floor: r.Results.Floor, IndexGeneration: r.IndexGeneration,
@@ -51,26 +51,28 @@ func writeQueryResult(one searchquery.SearchResult) (*v1.SearchResult, error) {
 }
 
 func writeSearchProblems(problems []searchrun.Problem) []*v1.SearchProblem {
-	out := make([]*v1.SearchProblem, len(problems))
-	for i, p := range problems {
-		out[i] = &v1.SearchProblem{
+	return convertList(problems, func(p searchrun.Problem) *v1.SearchProblem {
+		return &v1.SearchProblem{
 			Line: checkedint.ClampInt32(p.Line), Column: checkedint.ClampInt32(p.Column),
 			EndLine: checkedint.ClampInt32(p.EndLine), EndColumn: checkedint.ClampInt32(p.EndColumn),
 			Message: p.Message, Params: p.Params, Suggestion: p.Suggestion,
 		}
-	}
-	return out
+	})
+}
+
+func writeSearchWarnings(warnings []searchquery.Warning) []*v1.SearchWarning {
+	return convertList(warnings, func(w searchquery.Warning) *v1.SearchWarning {
+		return &v1.SearchWarning{Message: w.Message, Params: w.Params}
+	})
 }
 
 func writeSearchReranks(reports []searchquery.RerankReport) []*v1.SearchRerank {
-	out := make([]*v1.SearchRerank, len(reports))
-	for i, r := range reports {
-		out[i] = &v1.SearchRerank{
+	return convertList(reports, func(r searchquery.RerankReport) *v1.SearchRerank {
+		return &v1.SearchRerank{
 			ConnectionName: r.ConnectionName, SentCount: checkedint.ClampInt32(r.SentCount),
 			ReusedCount: checkedint.ClampInt32(r.ReusedCount),
 		}
-	}
-	return out
+	})
 }
 
 func getScoreKindName(kind searchquery.ScoreKind) string {
@@ -89,14 +91,12 @@ func getScoreKindName(kind searchquery.ScoreKind) string {
 }
 
 func writeSearchFunctions(catalog searchquery.Catalog) []*v1.SearchFunction {
-	out := make([]*v1.SearchFunction, len(catalog.Functions))
-	for i, f := range catalog.Functions {
-		out[i] = &v1.SearchFunction{
+	return convertList(catalog.Functions, func(f searchquery.Function) *v1.SearchFunction {
+		return &v1.SearchFunction{
 			Name: f.Name, Kind: getFunctionKind(f), Level: getLevelName(f), Signatures: searchquery.FormatSignatures(f),
 			Summary: f.Summary, Description: f.Description, Example: f.Example,
 		}
-	}
-	return out
+	})
 }
 
 func getFunctionKind(f searchquery.Function) string {
@@ -117,4 +117,12 @@ func getLevelName(f searchquery.Function) string {
 		return "document"
 	}
 	return "chunk"
+}
+
+func convertList[From, To any](list []From, convert func(From) To) []To {
+	out := make([]To, len(list))
+	for i, one := range list {
+		out[i] = convert(one)
+	}
+	return out
 }
