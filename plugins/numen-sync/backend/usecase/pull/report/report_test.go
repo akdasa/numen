@@ -16,6 +16,8 @@ import (
 // heldLimit is the most changes a pull holds in one list.
 const heldLimit = 100_000
 
+func (*spyHealth) Warn(string, error) {}
+
 type spyHealth struct {
 	reported map[string]health.Item
 	cleared  []string
@@ -96,7 +98,7 @@ func TestTheHealthItemsOfAPullAreValid(t *testing.T) {
 	long := strings.Repeat("Грядки/", 100) + "a.md"
 	spy := &spyHealth{reported: map[string]health.Item{}, cleared: nil}
 	r := New(spy, "01M7WEFFR86SKR8EG3SV5HF4XS")
-	if err := errors.Join(r.AddFailure(errors.New(long)), r.AddRollback(long), r.AddJump(long)); err != nil {
+	if err := errors.Join(r.AddFailure(long, note.ErrNoBlob), r.AddRollback(long), r.AddJump(long)); err != nil {
 		t.Fatal(err)
 	}
 	r.AddUnsaved(long)

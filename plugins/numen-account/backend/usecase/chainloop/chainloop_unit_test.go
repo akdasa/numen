@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jiva-studio/numen/libs/plugin/sdk-go/health"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/domain/session"
@@ -74,6 +72,8 @@ var (
 	errFakeWaitStop = errors.New("fake wait stop")
 )
 
+const describedKey = "error.unknown"
+
 type fakeCourier struct {
 	calls  int
 	failOn func(call int) error
@@ -103,6 +103,8 @@ func (f *fakeHealth) Clear(_ context.Context, key string) error {
 	f.cleared = append(f.cleared, key)
 	return f.clearErr
 }
+
+func (*fakeHealth) Describe(context.Context, error) string { return describedKey }
 
 // fakeClock ends the loop at the wait of round stopAt; its time moves on by each wait.
 type fakeClock struct {
@@ -215,7 +217,7 @@ func TestLoop_BacksOffOnAdoptFailureAlone(t *testing.T) {
 	}
 }
 
-func TestLoop_ReportPublishHealthStateMachineAndTruncation(t *testing.T) {
+func TestLoop_ReportPublishHealthStateMachine(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	h := &fakeHealth{clearErr: errFakeHealth}
@@ -240,18 +242,15 @@ func TestLoop_ReportPublishHealthStateMachineAndTruncation(t *testing.T) {
 		t.Fatalf("cleared = %d, want 2 when already clean", len(h.cleared))
 	}
 
-	// Publish failure with long message truncates detail to maxDetail runes; Report fails, so the item stays clear.
+	// Report of the publish failure fails, so the item stays clear.
 	h.reportErr = errFakeHealth
-	loop.reportPublish(ctx, errors.New(strings.Repeat("é", maxDetail+20)))
+	loop.reportPublish(ctx, errFakePublish)
 	if len(h.reported) != 1 {
 		t.Fatalf("reported = %d, want 1", len(h.reported))
 	}
 	got := h.reported[0]
-	if got.Key != publishFailedKey || got.Severity != health.Warning || got.Text != publishFailedText {
+	if got.Key != publishFailedKey || got.Severity != health.Warning || got.Text != publishFailedText || got.Detail != describedKey {
 		t.Fatalf("reported item = %+v", got)
-	}
-	if utf8.RuneCountInString(got.Detail) != maxDetail {
-		t.Fatalf("detail rune count = %d, want %d", utf8.RuneCountInString(got.Detail), maxDetail)
 	}
 
 	// Because Report failed, a subsequent good round does not call Clear while the item is clear.
@@ -810,23 +809,20 @@ type noStale struct{}
 
 func (noStale) GetStaleChainLength() uint32 { return 0 }
 
-func TestLoop_ShowsAFailedPublishWithItsReasonTruncatedTo500Characters(t *testing.T) {
+func TestLoop_ShowsAFailedPublishWithTheKeyOfItsReason(t *testing.T) {
 	t.Parallel()
-	for length, want := range map[int]int{499: 499, 500: 500, 501: 500} {
-		reason := errors.New(strings.Repeat("é", length))
-		h := &fakeHealth{}
+	h := &fakeHealth{}
 
-		err := NewLoop(Deps{
-			Publish: &fakeCourier{failOn: func(int) error { return reason }}, Stale: noStale{}, Adopt: &fakeCourier{}, Clock: &fakeClock{stopAt: 1},
-			Jitter: stubJitter{}, SignIns: stubSignIns{}, Health: h,
-		}).Execute(t.Context())
-		if !errors.Is(err, reason) {
-			t.Fatalf("Execute = %v, want the failure of the publish", err)
-		}
+	err := NewLoop(Deps{
+		Publish: &fakeCourier{failOn: func(int) error { return errFakePublish }}, Stale: noStale{}, Adopt: &fakeCourier{}, Clock: &fakeClock{stopAt: 1},
+		Jitter: stubJitter{}, SignIns: stubSignIns{}, Health: h,
+	}).Execute(t.Context())
+	if !errors.Is(err, errFakePublish) {
+		t.Fatalf("Execute = %v, want the failure of the publish", err)
+	}
 
-		if len(h.reported) != 1 || h.reported[0].Key != publishFailedKey || utf8.RuneCountInString(h.reported[0].Detail) != want {
-			t.Errorf("a reason of %d characters: reported %+v, want one item with %d characters of the reason", length, h.reported, want)
-		}
+	if len(h.reported) != 1 || h.reported[0].Key != publishFailedKey || h.reported[0].Detail != describedKey {
+		t.Errorf("reported %+v, want one item with the key %q", h.reported, describedKey)
 	}
 }
 

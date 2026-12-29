@@ -154,7 +154,7 @@ func (r *runtime) newSyncDeps(p parts, serverSide *serveradapter.Server, c cloud
 		Keys: groups.Keys{Catalog: catalogSide, CatalogFormat: catalogFormat, Bodies: bodies, Chain: c.account, Crypto: id, Identity: s.checked, Host: p.vaults, Links: s.links,
 			Random: random, Revisions: revisions, RevisionFormat: format, Metas: sealed, Shares: shares, ShareFormat: cloud.ShareFormat{}, Core: p.client},
 		Shares: groups.Shares{ReaderChains: cloud.NewReaderChains(c.shares), Revisions: revisions, RevisionFormat: format,
-			Metas: sealed, Entries: sealed, Chain: c.account, Health: health, Clock: p.clock, Locker: s.links,
+			Metas: sealed, Entries: sealed, Chain: c.account, Health: health, Describe: r.failures.NewDescriber("read the keys of the readers"), Clock: p.clock, Locker: s.links,
 			Read: readshares.Deps{Shares: shares, OwnedShares: s.account, ShareFormat: cloud.ShareFormat{}, Crypto: id, Identity: s.checked, Links: s.links,
 				States: s.progress, Positions: sealed, Codec: sealed, Random: random}},
 		ReceivedShares: groups.ReceivedShares{Shares: shares, ShareFormat: cloud.ShareFormat{}, RevisionFormat: format,
@@ -226,7 +226,8 @@ func (r *runtime) start(ctx context.Context, addresses loops.Addresses) (*Backen
 		"sign-in": keep, "revoke-answer": answers,
 		"orphans": assembly.NewOrphanLoop(p.vaults, s.links, s.links, logging.Warn),
 		"rotate": rotatevaultkeys.NewLoop(
-			rotatevaultkeys.LoopDeps{Rotate: rotatevaultkeys.NewRotateVaultKeys(deps.Keys.NewRotateDeps()), Health: p.reports, Jitter: jitter.NewSystem(), SignIns: signIn.GetSignIns()}, p.clock, r.wakes,
+			rotatevaultkeys.LoopDeps{Rotate: rotatevaultkeys.NewRotateVaultKeys(deps.Keys.NewRotateDeps()), Health: p.reports, Describe: r.failures.NewDescriber("rotate the vault keys"),
+				Jitter: jitter.NewSystem(), SignIns: signIn.GetSignIns()}, p.clock, r.wakes,
 		),
 		"sync": loop, "watch": push,
 	}

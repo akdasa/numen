@@ -99,7 +99,7 @@ func NewWorld(t *testing.T) *World {
 		},
 		Conflicts: &Conflicts{Inputs: nil, Outcome: ports.ConflictOutcome{Applied: nil, Copy: ""}, Err: nil},
 		Clock:     &Clock{Time: time.Date(2026, time.February, 10, 12, 0, 0, 0, time.UTC)},
-		Health:    &Health{Reported: map[string]health.Item{}, Cleared: nil, ReportErr: nil, ClearErr: nil},
+		Health:    &Health{Reported: map[string]health.Item{}, Cleared: nil, Warned: nil, ReportErr: nil, ClearErr: nil},
 		Revisions: &Revisions{Pages: nil, Errs: map[int]error{}, Since: nil, Calls: 0},
 		Guard:     &Guard{Verdict: transfer.Go, Err: nil, Inputs: nil},
 		Moves:     &Moves{Paths: nil, Err: nil, Calls: 0},

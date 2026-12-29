@@ -31,7 +31,7 @@ type Pulls struct {
 	Guard      removal.Guard
 	Moves      renames.Finder
 	Clock      ports.Clock
-	Health     ports.Health
+	Health     ports.LoggedHealth
 	Retries    *apply.Retries
 	Blobs      ports.PageBlobs
 	Openers    ports.Openers

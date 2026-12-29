@@ -5,6 +5,7 @@ import (
 
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/internal/adapter/jitter"
 	serveradapter "github.com/jiva-studio/numen/plugins/numen-account/backend/internal/adapter/server"
+	"github.com/jiva-studio/numen/plugins/numen-account/backend/ports"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/usecase/accountdata"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/usecase/backup"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/usecase/chaincourier"
@@ -17,6 +18,7 @@ import (
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/usecase/subscription"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/wire/accountwire"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/wire/backupwire"
+	"github.com/jiva-studio/numen/plugins/numen-account/backend/wire/errorwire"
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/wire/subscriptionwire"
 )
 
@@ -29,7 +31,17 @@ type Backend struct {
 	Backup         *backupwire.Backup
 }
 
-func newWork(p parts, address string) (*Backend, map[string]func(context.Context) error) {
+// chainHealth is the health of the plugin with the log of why a publish of the chain failed.
+type chainHealth struct {
+	ports.Health
+	failures *errorwire.Failures
+}
+
+func (h chainHealth) Describe(ctx context.Context, err error) string {
+	return h.failures.DescribeHealth(ctx, "publish the chain", err)
+}
+
+func newWork(p parts, address string, failures *errorwire.Failures) (*Backend, map[string]func(context.Context) error) {
 	hinted := make(chan struct{}, 1)
 	wake := func() {
 		select {
@@ -63,8 +75,8 @@ func newWork(p parts, address string) (*Backend, map[string]func(context.Context
 	chainDeps := chaincourier.Deps{Identity: p.identity, Core: p.core, Chain: accountSide, Revokes: accountSide, Choose: choose}
 	publish := chaincourier.NewPublish(chainDeps)
 	chain := chainloop.NewLoop(chainloop.Deps{
-		Publish: publish, Stale: publish, Adopt: chaincourier.NewAdopt(chainDeps), Clock: p.clock, Jitter: jitter.NewSystem(), SignIns: signIn, Health: p.health,
-		Hinted: hinted,
+		Publish: publish, Stale: publish, Adopt: chaincourier.NewAdopt(chainDeps), Clock: p.clock, Jitter: jitter.NewSystem(), SignIns: signIn,
+		Health: chainHealth{Health: p.health, failures: failures}, Hinted: hinted,
 	})
 	link := linkcourier.NewCourier(linkcourier.Deps{
 		Core: p.core, Relay: serveradapter.NewRelay(remote), Health: p.health, Clock: p.clock, Jitter: jitter.NewSystem(), Server: address,
