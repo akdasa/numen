@@ -1,9 +1,15 @@
 <script setup lang="ts">
-/** A group of settings rows on one card, under a small heading when it has one. */
+/**
+ * A group of settings rows on one card, under a small heading when it has one, and over a note that explains the rows
+ * when it has one. A row of one line is as high as that line needs.
+ */
 import { GroupHeading } from '../group-heading'
 
 /* --------------------------------- Props ---------------------------------- */
-withDefaults(defineProps<{ title?: string }>(), { title: '' })
+withDefaults(defineProps<{ title?: string; note?: string }>(), {
+  title: '',
+  note: '',
+})
 </script>
 
 <template>
@@ -12,6 +18,7 @@ withDefaults(defineProps<{ title?: string }>(), { title: '' })
     <div class="settings-group__rows">
       <slot />
     </div>
+    <p v-if="note" class="settings-group__note">{{ note }}</p>
   </section>
 </template>
 
@@ -32,5 +39,12 @@ withDefaults(defineProps<{ title?: string }>(), { title: '' })
   padding: var(--numen-sheet-inset);
   border-radius: var(--numen-radius-sheet);
   background: var(--numen-raised);
+}
+
+.settings-group__note {
+  margin: 0.5rem var(--numen-sheet-row-pad) 0;
+  color: var(--numen-hushed);
+  font-size: var(--numen-text-2);
+  line-height: var(--numen-line-height-relaxed);
 }
 </style>

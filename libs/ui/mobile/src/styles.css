@@ -136,6 +136,10 @@
   text-align: start;
   -webkit-tap-highlight-color: transparent;
 
+  .settings-group & {
+    min-block-size: var(--numen-sheet-row-line);
+  }
+
   &:is(button, label) {
     cursor: pointer;
   }

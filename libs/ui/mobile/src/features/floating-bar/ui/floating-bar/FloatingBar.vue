@@ -5,7 +5,7 @@
  * takes the bar: a search moves the capsule and the agent button aside, a
  * message moves the capsule and the search aside. When a page is open over
  * the views, the capsule and the search sink and the page's own buttons (the
- * `page` slot) rise in their place. A pinned message field takes the whole bar
+ * `page` slot) rise in their place, until a message moves them aside. A pinned message field takes the whole bar
  * and holds the `lead` slot at its start. The bar keeps clear of the home
  * indicator and rises above the on-screen keyboard while one is up.
  */
@@ -62,14 +62,16 @@ function onRecord(step: 'start' | 'stop' | 'cancel'): void {
 
 <template>
   <div class="numen floating-bar" :style="{ '--keyboard': `${keyboardInset}px` }">
-    <div
-      v-if="!isPinned"
-      class="floating-bar__part floating-bar__page"
-      :class="`floating-bar--${places.page}`"
-      :inert="places.page !== 'shown' || undefined"
-    >
-      <slot name="page" />
-    </div>
+    <Transition name="floating-bar-page" @before-leave="$event.toggleAttribute('inert', true)">
+      <div
+        v-if="!isPinned"
+        class="floating-bar__part floating-bar__page"
+        :class="`floating-bar--${places.page}`"
+        :inert="places.page !== 'shown' || undefined"
+      >
+        <slot name="page" />
+      </div>
+    </Transition>
     <div
       class="floating-bar__part"
       :class="`floating-bar--${places.capsule}`"
@@ -148,7 +150,9 @@ function onRecord(step: 'start' | 'stop' | 'cancel'): void {
 }
 
 .floating-bar--aside,
-.floating-bar--sunk {
+.floating-bar--sunk,
+.floating-bar-page-enter-from,
+.floating-bar-page-leave-to {
   opacity: 0;
   pointer-events: none;
 }
@@ -157,7 +161,9 @@ function onRecord(step: 'start' | 'stop' | 'cancel'): void {
   transform: translateY(5.625rem);
 }
 
-.floating-bar--aside {
+.floating-bar--aside,
+.floating-bar-page-enter-from,
+.floating-bar-page-leave-to {
   transform: translateX(-7.5rem) scale(0.9);
 }
 

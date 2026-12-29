@@ -114,15 +114,17 @@ describe('the language chosen on the phone', () => {
 describe('an action of the settings that fails', () => {
   it('shows one toast over the open page', async () => {
     const { app } = await startPhone()
-    await openSettings('sync')
+    await openSettings('agent')
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
 
-    await tap(/Sync interval/)
-    await tap('5 minutes')
+    await tap(/Max Steps/)
+    await tap('50')
 
     const toasts = [...document.querySelectorAll('[role="alert"]')]
-    expect(toasts.map((toast) => toast.textContent)).toEqual(['Setting not savedNumen is not responding'])
-    expect(app.get('[data-testid="settings-screen"] h1').text()).toBe('Sync')
+    expect(toasts.map((toast) => toast.textContent)).toEqual([
+      'Setting not savedNumen is not responding',
+    ])
+    expect(app.get('[data-testid="settings-screen"] h1').text()).toBe('Numen Agent')
   })
 })
 
@@ -134,16 +136,16 @@ describe('the first page of the settings', () => {
     await openSettings()
 
     expect(listSections(app)).toEqual(SECTION_IDS)
-    expect(readLine(app, 'account')).toBe('Identity 3F2A … 84D1')
-    expect(readLine(app, 'search')).toBe('Semantic search on')
+    expect(readLine(app, 'account')).toBe('3F2A … 84D1')
+    expect(readLine(app, 'search')).toBe('On')
     const rows = listRowElements(app)
 
     await answers.answer()
     await flushPromises()
 
     expect(listRowElements(app)).toEqual(rows)
-    expect(readLine(app, 'account')).toBe('Identity 3F2A … 84D1')
-    expect(readLine(app, 'search')).toBe('Semantic search on')
+    expect(readLine(app, 'account')).toBe('3F2A … 84D1')
+    expect(readLine(app, 'search')).toBe('On')
     expect(readLine(app, 'subscription')).toBe('Plus')
   })
 
@@ -154,7 +156,7 @@ describe('the first page of the settings', () => {
     await openSettings()
 
     expect(readLine(app, 'account')).toBe('Create identity')
-    expect(readLine(app, 'subscription')).toBe('Choose a plan')
+    expect(readLine(app, 'subscription')).toBe('No plan')
   })
 
   it('has no line for the identity and the subscription before the core answered at all', async () => {
@@ -168,7 +170,7 @@ describe('the first page of the settings', () => {
 
     await identity.answer()
     expect(readLine(app, 'account')).toBe('Create identity')
-    expect(readLine(app, 'subscription')).toBe('Choose a plan')
+    expect(readLine(app, 'subscription')).toBe('No plan')
   })
 
   it('keeps the identity it knows when a later read of it fails', async () => {
@@ -182,7 +184,7 @@ describe('the first page of the settings', () => {
 
     await openSettings()
 
-    expect(readLine(app, 'account')).toBe('Identity 3F2A … 84D1')
+    expect(readLine(app, 'account')).toBe('3F2A … 84D1')
   })
 
   it('stacks the missing backup of the identity at once', async () => {
@@ -201,7 +203,9 @@ describe('the first page of the settings', () => {
     await closeSettings(app)
     await tap(/, switch vault$/)
     await tap(/Garden/)
-    await vi.waitFor(() => expect(app.find('button[aria-label="Garden, switch vault"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(app.find('button[aria-label="Garden, switch vault"]').exists()).toBe(true),
+    )
     core.hold()
 
     await openSettings()
@@ -209,6 +213,12 @@ describe('the first page of the settings', () => {
     expect(readLine(app, 'sync')).not.toBe('Synced')
   })
 })
+
+const listBusyVaults = (app: VueWrapper): (string | undefined)[] =>
+  app
+    .findAll('[data-testid="phone-vault"]')
+    .filter((row) => row.find('[role="status"][aria-label="Loading vaults"]').exists())
+    .map((row) => row.attributes('data-vault-name'))
 
 describe('the sections of the settings before the core answers again', () => {
   it('lists the devices of the identity', async () => {
@@ -250,19 +260,20 @@ describe('the sections of the settings before the core answers again', () => {
 
     await openSettings('sync')
 
-    expect(app.findAll('[data-testid="phone-vault"]').map((row) => row.attributes('data-vault-name'))).toEqual([
-      'numen',
-      'Garden',
-    ])
-    expect(app.text()).not.toContain('Only on this phone')
+    expect(
+      app.findAll('[data-testid="phone-vault"]').map((row) => row.attributes('data-vault-name')),
+    ).toEqual(['numen', 'Garden'])
+    expect(app.text()).not.toContain('Sync off')
+    expect(listBusyVaults(app)).toEqual(['numen', 'Garden'])
 
     await answers.answer()
     await vi.waitFor(() =>
       expect(readRows(app, 'phone-vault')).toEqual([
         expect.stringContaining('Synced'),
-        expect.stringContaining('Only on this phone'),
+        expect.stringContaining('Sync off'),
       ]),
     )
+    expect(listBusyVaults(app)).toEqual([])
   })
 
   it('lists the vaults in the cloud it listed on the last opening', async () => {
@@ -314,35 +325,36 @@ describe('the sections of the settings before the core answers again', () => {
 })
 
 describe('the settings read again', () => {
-  const getInterval = (app: VueWrapper): string => app.get('[data-setting="md.numen.sync/syncIntervalSeconds"]').text()
+  const getMaxSteps = (app: VueWrapper): string =>
+    app.get('[data-setting="md.numen.agents.numen/maxSteps"]').text()
 
   it('shows the last value of a setting at once and changes it in place', async () => {
     const { core, app } = await startPhone()
-    await openSettings('sync')
+    await openSettings('agent')
     await closeSettings(app)
-    core.state.settings['md.numen.sync'] = { downloadOnDemand: true, syncIntervalSeconds: 900 }
+    core.state.settings['md.numen.agents.numen'] = { maxSteps: 100 }
     const answers = core.hold()
 
-    await openSettings('sync')
-    expect(getInterval(app)).toContain('1 minute')
-    const row = app.get('[data-setting="md.numen.sync/syncIntervalSeconds"]').element
+    await openSettings('agent')
+    expect(getMaxSteps(app)).toContain('25')
+    const row = app.get('[data-setting="md.numen.agents.numen/maxSteps"]').element
 
     await answers.answer()
-    expect(getInterval(app)).toContain('15 minutes')
-    expect(app.get('[data-setting="md.numen.sync/syncIntervalSeconds"]').element).toBe(row)
+    expect(getMaxSteps(app)).toContain('100')
+    expect(app.get('[data-setting="md.numen.agents.numen/maxSteps"]').element).toBe(row)
   })
 
   it('shows a value changed elsewhere after the person chose another one', async () => {
     const { core, app } = await startPhone()
-    await openSettings('sync')
-    await tap(/^Sync interval/)
-    await tap('5 minutes')
+    await openSettings('agent')
+    await tap(/^Max Steps/)
+    await tap('50')
     await closeSettings(app)
-    core.state.settings['md.numen.sync'] = { downloadOnDemand: true, syncIntervalSeconds: 900 }
+    core.state.settings['md.numen.agents.numen'] = { maxSteps: 100 }
 
-    await openSettings('sync')
+    await openSettings('agent')
 
-    expect(getInterval(app)).toContain('15 minutes')
+    expect(getMaxSteps(app)).toContain('100')
   })
 
   it('keeps semantic search off when a slower read says it is on', async () => {
@@ -357,7 +369,7 @@ describe('the settings read again', () => {
     expect(isSearchSwitchOn(app)).toBe('false')
 
     await tap('Back')
-    expect(readLine(app, 'search')).toBe('Semantic search off')
+    expect(readLine(app, 'search')).toBe('Off')
   })
 
   it('does not bring back an identity deleted while a slower read waits', async () => {
@@ -373,7 +385,7 @@ describe('the settings read again', () => {
     expect(app.find('[data-testid="create-identity"]').exists()).toBe(true)
     await tap('Back')
     expect(readLine(app, 'account')).toBe('Create identity')
-    expect(readLine(app, 'subscription')).toBe('Choose a plan')
+    expect(readLine(app, 'subscription')).toBe('No plan')
   })
 })
 

@@ -3,11 +3,18 @@
  * The vaults of Numen Sync: every vault of this phone with how it syncs, and the synced vaults of the identity in the
  * cloud that are not on the phone. A tap on a vault of the phone that is not synced turns sync on for it; a tap on a
  * vault in the cloud gets it onto the phone; each asks first in a sheet. New vault, at the foot of the page, asks for a
- * name and makes a synced vault of it. A vault of the phone whose sync is not known yet has no line and opens no sheet. A synced vault of the phone is removed from it after
+ * name and makes a synced vault of it. A vault of the phone whose sync is not known yet has a spinner in place of it and opens no sheet. A synced vault of the phone is removed from it after
  * its sheet asks.
  */
 import { ref, shallowRef } from 'vue'
-import { ActionSheet, PageNote, SettingsGroup, SwitchRow, TextField, ValueRow } from '@numen/mobile-ui'
+import {
+  ActionSheet,
+  PageNote,
+  SettingsGroup,
+  SwitchRow,
+  TextField,
+  ValueRow,
+} from '@numen/mobile-ui'
 import { reportFailure, runInBackground } from '@numen/ui'
 import type { RemoteVault, SyncedData } from '@/entities/synced-vault'
 import { t } from '@/shared/lib/t'
@@ -37,7 +44,10 @@ function onPhoneOpen(vault: PhoneVaultRow): void {
 function onPhoneDone(vault: PhoneVaultRow): void {
   phoneAsked.value = null
   const { act } = props.vaults
-  runInBackground(vault.isSynced ? act.removeFromPhone(vault) : act.turnOnSync(vault.id), reportFailure)
+  runInBackground(
+    vault.isSynced ? act.removeFromPhone(vault) : act.turnOnSync(vault.id),
+    reportFailure,
+  )
 }
 
 function onCloudDone(vault: RemoteVault): void {
@@ -58,14 +68,18 @@ function onCreate(): void {
 </script>
 
 <template>
-  <PageNote v-if="hasNoIdentity && sync.stage.value === 'noIdentity'" is-intro>{{ t('settings.identity.noIdentity') }}</PageNote>
+  <PageNote v-if="hasNoIdentity && sync.stage.value === 'noIdentity'" is-intro>
+    {{ t('settings.identity.noIdentity') }}
+  </PageNote>
   <template v-else-if="sync.stage.value === 'identity'">
     <SettingsGroup :title="t('settings.sync.onThisPhone')">
       <ValueRow
         v-for="vault in vaults.phone.value"
         :key="vault.id"
         :title="vault.name"
-        :detail="vault.detail || '\u00a0'"
+        :value="vault.detail"
+        :is-busy="vault.isSynced === undefined"
+        :busy-label="t('vaults.loading')"
         data-testid="phone-vault"
         :data-vault-name="vault.name"
         @open="onPhoneOpen(vault)"
@@ -88,12 +102,15 @@ function onCreate(): void {
         :key="`${row.owner}/${row.id}`"
         :model-value="row.isOn"
         :title="row.title"
-        :detail="row.description"
         @update:model-value="data.toggle(row, $event)"
       />
     </SettingsGroup>
-    <PageNote v-if="data.problem.value" tone="alarm" role="alert">{{ data.problem.value }}</PageNote>
-    <PageNote v-if="vaults.problem.value" tone="alarm" role="alert">{{ vaults.problem.value }}</PageNote>
+    <PageNote v-if="data.problem.value" tone="alarm" role="alert">
+      {{ data.problem.value }}
+    </PageNote>
+    <PageNote v-if="vaults.problem.value" tone="alarm" role="alert">
+      {{ vaults.problem.value }}
+    </PageNote>
   </template>
 
   <ActionSheet
@@ -128,6 +145,11 @@ function onCreate(): void {
     @update:open="onNaming"
     @done="onCreate"
   >
-    <TextField v-model="newName" :label="t('settings.sync.vaultName')" is-selected-on-focus @enter="onCreate" />
+    <TextField
+      v-model="newName"
+      :label="t('settings.sync.vaultName')"
+      is-selected-on-focus
+      @enter="onCreate"
+    />
   </ActionSheet>
 </template>
