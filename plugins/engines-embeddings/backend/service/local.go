@@ -1,4 +1,4 @@
-//go:build !android
+//go:build !android || cgo
 
 package service
 
@@ -23,6 +23,7 @@ func newLocalModelOpener(library *onnx.Library, fetch engine.Fetch, queue host.I
 		if local.Provider == "" {
 			local.Provider = string(onnx.GetProvider(sessions.GetCompute().Provider))
 		}
+		local = limitBatch(local, deviceBatchTexts)
 		emb, err := engine.Open(ctx, library, info, local, fetch, queue)
 		if err != nil {
 			return nil, err
@@ -48,6 +49,13 @@ func getModelFetch(s *server.Server) engine.Fetch {
 			return host.NewDependencyClient(endpoint).FetchModelFile(ctx, address, sum)
 		},
 	}
+}
+
+func limitBatch(local model.LocalModel, limit int) model.LocalModel {
+	if limit > 0 {
+		local.BatchTexts = min(local.BatchTexts, limit)
+	}
+	return local
 }
 
 type activeEmbedder struct {

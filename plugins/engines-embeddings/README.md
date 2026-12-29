@@ -16,7 +16,7 @@ Provides meaning-based search across your vault so you can find related notes, b
 
 ## Settings
 
-- **Source**:
+- **Source** (on a phone it is on the Search page, where **Local model** runs E5 small on the phone and works without a network, and **Connection** goes through Numen Compute):
   - **Local model**: Runs privately on your computer at no cost and supports over 100 languages. The performance profile of the settings sizes its threads.
   - **Connection**: Sends the texts to a service through a connection you add on the Connections page of the settings. The plugin has no key and no address of its own.
 - **Model** (Local model): Pick one of the suggested models from the list: E5 small (the default, 118 MB, runs well on a CPU), Harrier 270M (better results, 344 MB) and BGE-M3 (large, 569 MB). Any other local model needs a profile of your own, described below.
