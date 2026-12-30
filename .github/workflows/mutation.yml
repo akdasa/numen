@@ -169,7 +169,7 @@ jobs:
       # The shard runs in a systemd scope capped at 12G with no swap. Past the
       # cap the kernel kills the scope's largest process, the test binary, and
       # the shard goes on: gomutants records that mutant as an infra error.
-      # `--preserve-env` and `env` carry the step's environment into the scope.
+      # The shell expands the fresh flag before sudo starts systemd-run.
       - name: Mutate
         timeout-minutes: 330
         env:
@@ -199,6 +199,7 @@ jobs:
             --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
             -- env "PATH=$PATH" "HOME=$HOME" \
+            "NUMEN_MUTATION_FRESH=$NUMEN_MUTATION_FRESH" \
             node tools/ci-mutation/mutate.mjs "$TARGET" --shard "$SHARD" --packages "$PACKAGES"
 
       - name: Write the survivors to the summary
