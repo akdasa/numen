@@ -10,26 +10,32 @@ import (
 	"github.com/jiva-studio/numen/plugins/numen-account/backend/ports"
 )
 
-// Deps are what the use cases need. Deletion is kept by the sign-in. Marks is optional: without it a deletion without an answer
-// is not finished after a restart.
+// Deps are what the use cases need. Deletion is kept by the sign-in.
 type Deps struct {
+	Core       Core
 	Identity   ports.Identity
 	Challenges ports.DeleteChallenges
 	Account    ports.AccountData
 	Deletion   ports.Deletion
-	Choices    Choices
 	Marks      Marks
 }
 
-// Choices holds the accounts whose person chose on this device to use the account server.
-type Choices interface {
-	ClearChoice(ctx context.Context, account string) error
+// Core is the core of this device, which holds how long the chain of the account was.
+type Core interface {
+	// PutAccountDeleted tells the core that the server deleted the account, so it accepts the shorter chain of a new one.
+	PutAccountDeleted(ctx context.Context, account string) error
 }
 
-// Marks keep, across restarts, the deletions of the cloud data that were sent and not answered yet.
+// Marks keep, across restarts, the deletions of the cloud data that are not finished on this device.
 type Marks interface {
 	MarkDeletion(ctx context.Context, account string) error
+	// IsDeletionPending reports whether a deletion was sent and the server did not confirm it yet.
 	IsDeletionPending(ctx context.Context, account string) (bool, error)
+	// ConfirmDeletion records that the server confirmed the deletion and forgets the choice of the server in the same write, so no
+	// retry sends a deletion again to an account the person opened since.
+	ConfirmDeletion(ctx context.Context, account string) error
+	// IsDeletionConfirmed reports whether the server confirmed a deletion that the core does not know of yet.
+	IsDeletionConfirmed(ctx context.Context, account string) (bool, error)
 	ClearDeletion(ctx context.Context, account string) error
 }
 
@@ -62,21 +68,34 @@ type DeleteCloudData struct{ deps Deps }
 func NewDeleteCloudData(deps Deps) *DeleteCloudData { return &DeleteCloudData{deps: deps} }
 
 // Execute signs the delete challenge of the server with the key of this device, sends it, records that the cloud data is
-// deleted and forgets the choice of the account server, so this device signs in to it no more until the person chooses it again. At their next sign-in the other plugins get a refusal for the account and drop their data of it. A device with no identity gets
+// deleted, forgets the choice of the account server, so this device signs in to it no more until the person chooses it again, and tells the core. At their next sign-in the other plugins get a refusal for the account and drop their data of it. A device with no identity gets
 // session.ErrNoIdentity and the server is not asked. A deletion whose answer does not come is asked again at once: the
 // server answers a repeated deletion the same, and refuses the session of an account it deleted, so either ends it on this
 // device, as does a deletion the person repeats while an earlier one waits for its answer. A deletion still without an
-// answer stays marked for FinishCloudDeletion.
+// answer stays marked for FinishCloudDeletion. A deletion the server confirmed before and the core does not know of is finished first;
+// the server is then asked only if the person opened the account again since.
 func (u *DeleteCloudData) Execute(ctx context.Context) error {
 	public, err := u.deps.Identity.GetPublicIdentity(ctx)
 	if err != nil {
 		return err
 	}
-	isWaiting, err := u.deps.isWaiting(ctx, public.AccountFingerprint)
+	isConfirmed, err := u.deps.finishConfirmed(ctx, public.AccountFingerprint)
 	if err != nil {
 		return err
 	}
-	if err := u.deps.mark(ctx, public.AccountFingerprint); err != nil {
+	err = u.delete(ctx, public)
+	if isConfirmed && errors.Is(err, session.ErrNotChosen) {
+		return nil
+	}
+	return err
+}
+
+func (u *DeleteCloudData) delete(ctx context.Context, public session.Identity) error {
+	isWaiting, err := u.deps.Marks.IsDeletionPending(ctx, public.AccountFingerprint)
+	if err != nil {
+		return err
+	}
+	if err := u.deps.Marks.MarkDeletion(ctx, public.AccountFingerprint); err != nil {
 		return err
 	}
 	if isWaiting {
@@ -91,7 +110,8 @@ func (u *DeleteCloudData) Execute(ctx context.Context) error {
 }
 
 // FinishCloudDeletion ends on this device a deletion of the cloud data that was sent and got no answer, as after a restart:
-// it asks the server again, and once the server answers that the account is deleted it records the deletion. It does nothing where no deletion waits.
+// it asks the server again, and once the server answers that the account is deleted it records the deletion. A deletion the server
+// confirmed is finished without another request: only the core gets it. It does nothing where no deletion waits.
 type FinishCloudDeletion struct{ deps Deps }
 
 // NewFinishCloudDeletion returns the use case over the dependencies.
@@ -99,14 +119,14 @@ func NewFinishCloudDeletion(deps Deps) *FinishCloudDeletion { return &FinishClou
 
 // Execute finishes the deletion that waits, and returns session.ErrUnreachable while the server does not answer.
 func (u *FinishCloudDeletion) Execute(ctx context.Context) error {
-	if u.deps.Marks == nil {
-		return nil
-	}
 	public, err := u.deps.Identity.GetPublicIdentity(ctx)
 	if err != nil {
 		return err
 	}
-	isWaiting, err := u.deps.isWaiting(ctx, public.AccountFingerprint)
+	if isConfirmed, err := u.deps.finishConfirmed(ctx, public.AccountFingerprint); err != nil || isConfirmed {
+		return err
+	}
+	isWaiting, err := u.deps.Marks.IsDeletionPending(ctx, public.AccountFingerprint)
 	if err != nil || !isWaiting {
 		return err
 	}
@@ -127,23 +147,9 @@ func isUnanswered(err error) bool {
 	return errors.Is(err, session.ErrUnreachable) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func (d Deps) isWaiting(ctx context.Context, account string) (bool, error) {
-	if d.Marks == nil {
-		return false, nil
-	}
-	return d.Marks.IsDeletionPending(ctx, account)
-}
-
-func (d Deps) mark(ctx context.Context, account string) error {
-	if d.Marks == nil {
-		return nil
-	}
-	return d.Marks.MarkDeletion(ctx, account)
-}
-
 func (d Deps) unmarkRefused(ctx context.Context, account string, err error) error {
 	var refused refusalError
-	if d.Marks == nil || !errors.As(err, &refused) || isUnanswered(err) || errors.Is(err, context.Canceled) || errors.Is(err, session.ErrRateLimited) {
+	if !errors.As(err, &refused) || isUnanswered(err) || errors.Is(err, context.Canceled) || errors.Is(err, session.ErrRateLimited) {
 		return nil
 	}
 	return d.Marks.ClearDeletion(ctx, account)
@@ -158,7 +164,11 @@ func (d Deps) deleteOnServer(ctx context.Context, public session.Identity) error
 	if err != nil {
 		return err
 	}
-	if err := d.Account.DeleteAccount(ctx, challenge.ID, signature); err != nil {
+	err = d.Account.DeleteAccount(ctx, challenge.ID, signature)
+	if errors.Is(err, session.ErrAccountDeleted) {
+		return nil
+	}
+	if err != nil {
 		return refusalError{err: err}
 	}
 	return nil
@@ -174,13 +184,26 @@ func (d Deps) askAgain(ctx context.Context, public session.Identity) error {
 
 func (d Deps) finish(ctx context.Context, public session.Identity) error {
 	d.Deletion.SetDeleted()
-	if err := d.Choices.ClearChoice(ctx, public.AccountFingerprint); err != nil {
+	if err := d.Marks.ConfirmDeletion(ctx, public.AccountFingerprint); err != nil {
 		return err
 	}
-	if d.Marks == nil {
-		return nil
+	return d.tellCore(ctx, public.AccountFingerprint)
+}
+
+func (d Deps) finishConfirmed(ctx context.Context, account string) (bool, error) {
+	isConfirmed, err := d.Marks.IsDeletionConfirmed(ctx, account)
+	if err != nil || !isConfirmed {
+		return false, err
 	}
-	return d.Marks.ClearDeletion(ctx, public.AccountFingerprint)
+	return true, d.tellCore(ctx, account)
+}
+
+func (d Deps) tellCore(ctx context.Context, account string) error {
+	// A device whose identity was removed since has no chain length to forget: a restore learns of the deletion from the server.
+	if err := d.Core.PutAccountDeleted(ctx, account); err != nil && !errors.Is(err, session.ErrNoIdentity) {
+		return err
+	}
+	return d.Marks.ClearDeletion(ctx, account)
 }
 
 // ExportAccount reads what the server holds of the account.
