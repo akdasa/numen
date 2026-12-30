@@ -1,19 +1,30 @@
 <script setup lang="ts">
 /**
  * The question the card asks before it deletes the cloud data of the identity: that the deletion cannot be undone,
- * what stays on the devices and how deletion affects the subscription.
+ * what stays on the devices and how deletion affects the subscription. The server cannot cancel a subscription of the
+ * App Store, so the owner of one that is charged again gets the page of Apple where it is cancelled, and the question
+ * stays open.
  */
+import { computed } from 'vue'
 import { ConfirmDialog } from '@numen/ui'
 import type { SubscriptionRole } from '../../types'
 import { t } from '../../lib/t'
 
 /* ----------------------------- Props & Emits ------------------------------ */
-defineProps<{ role?: SubscriptionRole | undefined }>()
+const props = defineProps<{
+  role?: SubscriptionRole | undefined
+  isChargedByAppStore: boolean
+}>()
 
 const emit = defineEmits<{
   (event: 'confirm'): void
   (event: 'cancel'): void
+  (event: 'open-page', url: string): void
 }>()
+
+/* --------------------------------- State ---------------------------------- */
+const APP_STORE_SUBSCRIPTIONS = 'https://apps.apple.com/account/subscriptions'
+const isStillCharged = computed(() => props.role === 'owner' && props.isChargedByAppStore)
 </script>
 
 <template>
@@ -23,13 +34,16 @@ const emit = defineEmits<{
     :close-label="t('dialog.close')"
     :confirm-text="t('cloudData.delete')"
     :cancel-text="t('dialog.cancel')"
+    :secondary-text="isStillCharged ? t('cloudData.manageInStore') : ''"
     @confirm="emit('confirm')"
     @cancel="emit('cancel')"
+    @secondary="emit('open-page', APP_STORE_SUBSCRIPTIONS)"
   >
     <div class="subscription__delete">
       <p>{{ t('cloudData.deleteWhen') }}</p>
       <p>{{ t('cloudData.deleteLocal') }}</p>
-      <p v-if="role === 'owner'">{{ t('cloudData.deleteSubscription') }}</p>
+      <p v-if="isStillCharged">{{ t('cloudData.deleteAppStoreSubscription') }}</p>
+      <p v-else-if="role === 'owner'">{{ t('cloudData.deleteSubscription') }}</p>
       <p v-else-if="role === 'member'">{{ t('cloudData.deleteMemberKey') }}</p>
     </div>
   </ConfirmDialog>

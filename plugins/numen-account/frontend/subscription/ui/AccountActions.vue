@@ -72,6 +72,10 @@ function onConfirmDelete(): void {
 function onCancelDelete(): void {
   isConfirmingDelete.value = false
 }
+
+function onOpenPage(url: string): void {
+  emit('open-page', url)
+}
 </script>
 
 <template>
@@ -95,8 +99,10 @@ function onCancelDelete(): void {
   <slot
     v-if="isConfirmingDelete"
     :role="role"
+    :is-charged-by-app-store="isChargedByAppStore"
     :on-confirm="onConfirmDelete"
     :on-cancel="onCancelDelete"
+    :on-open-page="onOpenPage"
   />
   <UnlinkKeyDialog
     v-if="isConfirmingUnlink"

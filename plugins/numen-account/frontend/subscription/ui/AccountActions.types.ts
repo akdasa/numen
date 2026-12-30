@@ -10,6 +10,7 @@ export interface AccountActionsProps {
   canUnlink: boolean
   isExporting: boolean
   role: SubscriptionRole | undefined
+  isChargedByAppStore: boolean
   offers: readonly PlanOffer[]
   saving: string
   currentId: string
