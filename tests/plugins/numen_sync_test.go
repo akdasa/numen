@@ -65,13 +65,7 @@ func TestSyncSendsANoteCreatedRightBeforeSuspend(t *testing.T) {
 	second.waitForNote(t, "Beds.md", "Rows of beans.\n")
 
 	const text = "Water the beans.\n"
-	var saved struct {
-		Error string `json:"error"`
-	}
-	note := map[string]string{"path": "Today.md", "text": text}
-	if err := second.call(t.Context(), "numen.v1.FileService/WriteTextFile", note, &saved); err != nil || saved.Error != "" {
-		t.Fatalf("the note was not saved: %v %s", err, saved.Error)
-	}
+	second.writeNote(t, "Today.md", text)
 	// The application of a phone calls Suspend. Only its last pass sends a note younger than ten seconds.
 	second.suspend(t)
 	second.stop()
@@ -105,6 +99,109 @@ func TestSyncDoesNotSendADownloadedFileAgain(t *testing.T) {
 
 	if after := stand.readSequence(t, remoteID); after != before {
 		t.Errorf("the last change of the synced vault was %s before the download and is %s after it", before, after)
+	}
+}
+
+func TestSyncKeepsAFileInTheCloudAfterTheIdentityIsRestored(t *testing.T) {
+	for name, restore := range map[string]func(c *core, t *testing.T){
+		"while Numen Sync runs":          (*core).reinstateIdentity,
+		"while Numen Sync is turned off": (*core).reinstateIdentityWithoutSync,
+	} {
+		t.Run(name, func(t *testing.T) {
+			const heavy, text = "Harvest.csv", "beans,40\npeas,25\n"
+			first, second := startTwoSyncedComputers(t, map[string]string{"Beds.md": "Rows of beans.\n", heavy: text})
+			second.waitForNote(t, "Beds.md", "Rows of beans.\n")
+			second.waitForFileInCloud(t, heavy)
+			second.suspend(t)
+
+			restore(second, t)
+			second.writeNote(t, "Today.md", "Water the beans.\n")
+			second.suspend(t)
+			first.waitForNote(t, "Today.md", "Water the beans.\n")
+			first.suspend(t)
+
+			if got, err := os.ReadFile(filepath.Join(first.vault, heavy)); err != nil || string(got) != text {
+				t.Errorf("the other computer holds %q (%v), want %q", got, err, text)
+			}
+			second.waitForFileInCloud(t, heavy)
+		})
+	}
+}
+
+func TestSyncDropsTheFilesInTheCloudOfAnotherIdentity(t *testing.T) {
+	const heavy, text = "Harvest.csv", "beans,40\npeas,25\n"
+	first, second := startTwoSyncedComputers(t, map[string]string{"Beds.md": "Rows of beans.\n", heavy: text})
+	second.waitForFileInCloud(t, heavy)
+
+	second.deleteIdentity(t)
+	second.stop()
+	second.createIdentity(t)
+	second.restart(t)
+	second.buyPlan(t, readSyncStand(t))
+	// Numen Sync drops the vault of the first identity and syncs it again as a new one.
+	second.waitForSyncedVault(t, "garden")
+
+	if files, err := second.listFiles(t.Context()); err != nil || slices.ContainsFunc(files, func(one listedFile) bool { return one.Path == heavy }) {
+		t.Errorf("the folder holds %+v (%v), want no file of the first identity in the cloud", files, err)
+	}
+	first.suspend(t)
+	if got := readNote(t, first, heavy); got != text {
+		t.Errorf("the other computer holds %q, want %q", got, text)
+	}
+}
+
+func (c *core) reinstateIdentity(t *testing.T) {
+	t.Helper()
+	c.deleteIdentity(t)
+	c.startRestore(t)
+	c.waitForPaidPlan(t)
+}
+
+func (c *core) reinstateIdentityWithoutSync(t *testing.T) {
+	t.Helper()
+	c.deleteIdentity(t)
+	c.stop()
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, plugins := filepath.Join(c.state, "numen.json"), getSyncPlugins(readSyncStand(t), nil)
+	writeSettings(t, repo, settings, map[string]map[string]any{accountPlugin: plugins[accountPlugin]})
+	c.restart(t)
+	c.startRestore(t)
+	c.waitForPaidPlan(t)
+	c.stop()
+	writeSettings(t, repo, settings, plugins)
+	c.restart(t)
+}
+
+func (c *core) deleteIdentity(t *testing.T) {
+	t.Helper()
+	if err := c.call(t.Context(), "numen.v1.IdentityService/DeleteIdentity", struct{}{}, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *core) startRestore(t *testing.T) {
+	t.Helper()
+	var started struct {
+		Error  string `json:"error"`
+		Detail string `json:"detail"`
+	}
+	request := map[string]any{"words": strings.Fields(c.words), "confirmUnmarked": true}
+	if err := c.call(t.Context(), "numen.v1.IdentityService/StartRestore", request, &started); err != nil || started.Error != "" {
+		t.Fatalf("the identity was not restored: %v %+v", err, started)
+	}
+}
+
+func (c *core) writeNote(t *testing.T, path, text string) {
+	t.Helper()
+	var saved struct {
+		Error string `json:"error"`
+	}
+	note := map[string]string{"path": path, "text": text}
+	if err := c.call(t.Context(), "numen.v1.FileService/WriteTextFile", note, &saved); err != nil || saved.Error != "" {
+		t.Fatalf("the note was not saved: %v %s", err, saved.Error)
 	}
 }
 
@@ -318,6 +415,11 @@ func (c *core) buyPlan(t *testing.T, stand syncStand) {
 		t.Fatal(err)
 	}
 	stand.pay(t, checkout.CheckoutURL)
+	c.waitForPaidPlan(t)
+}
+
+func (c *core) waitForPaidPlan(t *testing.T) {
+	t.Helper()
 	waitFor(t, "the paid plan", func(ctx context.Context) error {
 		var subscription struct {
 			Phase string `json:"phase"`
@@ -390,22 +492,30 @@ func (c *core) suspend(t *testing.T) {
 func (c *core) waitForFileInCloud(t *testing.T, path string) {
 	t.Helper()
 	waitFor(t, path+" in the cloud", func(ctx context.Context) error {
-		var folder struct {
-			Entries []struct {
-				Path     string `json:"path"`
-				IsAbsent bool   `json:"isAbsent"`
-			} `json:"entries"`
-		}
-		if err := c.call(ctx, "numen.v1.FileService/ListFiles", struct{}{}, &folder); err != nil {
+		files, err := c.listFiles(ctx)
+		if err != nil {
 			return err
 		}
-		for _, entry := range folder.Entries {
+		for _, entry := range files {
 			if entry.Path == path && entry.IsAbsent {
 				return nil
 			}
 		}
-		return fmt.Errorf("the folder holds %+v", folder.Entries)
+		return fmt.Errorf("the folder holds %+v", files)
 	})
+}
+
+type listedFile struct {
+	Path     string `json:"path"`
+	IsAbsent bool   `json:"isAbsent"`
+}
+
+func (c *core) listFiles(ctx context.Context) ([]listedFile, error) {
+	var folder struct {
+		Entries []listedFile `json:"entries"`
+	}
+	err := c.call(ctx, "numen.v1.FileService/ListFiles", struct{}{}, &folder)
+	return folder.Entries, err
 }
 
 func (c *core) waitForIndexedExtension(t *testing.T, extension string) {
