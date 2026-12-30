@@ -76,6 +76,7 @@ const notesView = useNotesView(items, recent, search, newNote)
 const { talk, ...agentTalk } = useAgentTalk({
   agent: props.agent,
   timer: props.device.timer,
+  storage: props.device.storage,
   onError: (reason) => notice.show({ title: t('chat.chats'), reason }),
   openFile: openItem,
   onChatsChanged: search.askAgain,
