@@ -3,6 +3,7 @@ package textversion_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -87,5 +88,84 @@ func TestOwnerRequiresCoordinatedDeletion(t *testing.T) {
 	}
 	if err := data.DeletePluginData(t.Context(), s.vault, ocr); err != nil {
 		t.Fatalf("original data: %v", err)
+	}
+}
+
+// pluginFileList is the files a plugin lists of the vault of the scene, and the process of the plugin.
+type pluginFileList struct {
+	t         *testing.T
+	scene     *scene
+	isListing bool
+	stopErr   error
+	steps     []string
+}
+
+func (l *pluginFileList) IsListing(context.Context, domain.Vault, string) (bool, error) {
+	return l.isListing, nil
+}
+
+func (l *pluginFileList) RunStopped(ctx context.Context, pluginID string, run func() error) error {
+	l.record(ctx, "stop", pluginID)
+	if l.stopErr != nil {
+		return l.stopErr
+	}
+	err := run()
+	l.record(ctx, "start", pluginID)
+	return err
+}
+
+func (l *pluginFileList) Remove(ctx context.Context, _ domain.Vault, pluginID string) ([]string, error) {
+	l.record(ctx, "remove the list", pluginID)
+	return []string{scanPath}, nil
+}
+
+func (l *pluginFileList) Report(_ context.Context, _ domain.Vault, paths []string) error {
+	l.steps = append(l.steps, fmt.Sprintf("report %q", paths))
+	return nil
+}
+
+func (l *pluginFileList) record(ctx context.Context, step, pluginID string) {
+	l.t.Helper()
+	size, err := textversion.NewPluginData(l.scene.versions.Versions, l.scene.stores.Folders).GetPluginData(ctx, l.scene.vault, pluginID)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.steps = append(l.steps, fmt.Sprintf("%s with %d files", step, size.FileCount))
+}
+
+func TestDeletePluginDataRemovesTheFileListAfterTheRecords(t *testing.T) {
+	const stopped = "stop with 1 files"
+	removed := []string{stopped, "remove the list with 0 files", "start with 0 files", fmt.Sprintf("report %q", []string{scanPath})}
+	for name, one := range map[string]struct {
+		isListing bool
+		stopErr   error
+		operation string
+		want      []string
+		wantErr   error
+	}{
+		"a plugin that lists files":               {isListing: true, want: removed},
+		"a plugin that lists none":                {},
+		"a plugin that does not stop":             {isListing: true, stopErr: errBroken, want: []string{stopped}, wantErr: errBroken},
+		"a plugin whose folder cannot be deleted": {isListing: true, operation: "delete", want: []string{stopped, "start with 1 files"}, wantErr: errBroken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newScene(t)
+			s.writePluginFile(t, ocr)
+			list := &pluginFileList{t: t, scene: s, isListing: one.isListing, stopErr: one.stopErr}
+			folders := failingFolders{PluginStores: s.stores.Folders, operation: one.operation}
+			data := textversion.NewPluginData(s.versions.Versions, folders).WithFileLists(list, list)
+
+			if err := data.DeletePluginData(t.Context(), s.vault, ocr); !errors.Is(err, one.wantErr) {
+				t.Fatalf("err = %v, want %v", err, one.wantErr)
+			}
+
+			if !slices.Equal(list.steps, one.want) {
+				t.Errorf("the steps are %q, want %q", list.steps, one.want)
+			}
+			size, err := data.GetPluginData(t.Context(), s.vault, ocr)
+			if isKept := size.FileCount == 1; err != nil || isKept != (one.wantErr != nil) {
+				t.Errorf("the folder holds %+v (%v), want it kept only after a failure", size, err)
+			}
+		})
 	}
 }
