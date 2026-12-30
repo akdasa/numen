@@ -57,6 +57,7 @@ const items = useVaultItems({
   timer: props.device.timer,
   watch: props.watchVault,
   pages,
+  getFocus: () => props.plexPath,
   onOpenNote: recent.remember,
   onFocus: (path) => emit('focus', path),
   onFailure: notice.show,
@@ -123,6 +124,7 @@ function onOpenSettings(page = 'root'): void {
         v-model="view"
         :notes="{ ...notesView, footHeight, recentActions: plugged.recentActions.value }"
         :chats="agentTalk.list.value"
+        :is-plex-empty="plexPath === ''"
         :is-simple-transition="device.isSimpleTabTransition"
         @open-item="openItem"
         @create-note="newNote.create"
