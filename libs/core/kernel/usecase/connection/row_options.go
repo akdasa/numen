@@ -42,13 +42,19 @@ func (e *ProviderError) Unwrap() error { return ErrProviderUnavailable }
 // it got, or the reason it got nothing.
 const ReadTimeout = 2 * time.Second
 
-const modelOptionsOperation = "llm.models"
-const modelReadTimeout = 8 * time.Second
+const (
+	modelOptionsOperation     = "llm.models"
+	reasoningOptionsOperation = "llm.reasoning"
+)
+
+// modelReadTimeout is how long a read of the models may take, and of the reasoning levels, which a provider
+// can read from its list of models. An agent program is slow to start while the application starts.
+const modelReadTimeout = 30 * time.Second
 
 // GrantedReadTimeout is how long a read of the options may take from a provider that holds a grant: it
 // can read options from the connections the grant reaches, each of which may first start its plugin (30 s
 // at most) and then read its models (modelReadTimeout).
-const GrantedReadTimeout = 40 * time.Second
+const GrantedReadTimeout = 70 * time.Second
 
 // ConfigRevisions names the configuration a plugin has now; equal revisions are one configuration.
 type ConfigRevisions interface {
@@ -96,7 +102,9 @@ type request struct {
 }
 
 // ListOptions returns the values the row field can take from the listing kept for the connection as it is
-// now, and asks the provider, which may start its plugin, only where none is kept. The ask runs in the
+// now, and asks the provider, which may start its plugin, only where none is kept. A listing kept for another
+// version or configuration of the plugin, as after an update of the application, is returned at once and read
+// again in the background, one read of a field at a time; it stays where that read fails. The ask runs in the
 // background and outlives a caller that stops waiting: its listing is kept for the next caller, so a provider
 // whose plugin starts slower than its callers wait is listed all the same. options are the values
 // the row holds; only those of the row fields declared before the field are sent to the provider and
@@ -118,11 +126,20 @@ func (o *Options) ListOptions(
 		return listed, nil
 	}
 	caller, hasCaller := plugin.GetCaller(ctx)
+	withCaller := func(background context.Context) context.Context {
+		if hasCaller {
+			return plugin.WithCaller(background, caller)
+		}
+		return background
+	}
+	if outdated, isKept := o.deps.Lists.getOutdatedList(resolved.PluginID, asked.key); isKept {
+		asked.isFresh = true
+		o.refreshOutdated(withCaller, resolved, declared, asked)
+		return outdated, nil
+	}
 	read := make(chan readResult, 1)
 	o.deps.RunInBackground(func(background context.Context) {
-		if hasCaller {
-			background = plugin.WithCaller(background, caller)
-		}
+		background = withCaller(background)
 		listed, err := o.readOptions(background, resolved, declared, asked)
 		read <- readResult{options: listed.Options, err: err}
 	})
@@ -132,6 +149,22 @@ func (o *Options) ListOptions(
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (o *Options) refreshOutdated(
+	withCaller func(context.Context) context.Context, resolved connection.Resolution, declared manifest.ConnectionField,
+	asked request,
+) {
+	refresh := resolved.ID + "/" + declared.Key
+	if !o.deps.Lists.begin(refresh) {
+		return
+	}
+	o.deps.RunInBackground(func(ctx context.Context) {
+		defer o.deps.Lists.end(refresh)
+		if _, err := o.readOptions(withCaller(ctx), resolved, declared, asked); err != nil {
+			return
+		}
+	})
 }
 
 type readResult struct {
@@ -261,7 +294,7 @@ func (o *Options) newRequest(
 	timeout := ReadTimeout
 	if isGranted {
 		timeout = GrantedReadTimeout
-	} else if field.OptionsFrom == modelOptionsOperation {
+	} else if field.OptionsFrom == modelOptionsOperation || field.OptionsFrom == reasoningOptionsOperation {
 		timeout = modelReadTimeout
 	}
 	return request{key: key, timeout: timeout}, nil
