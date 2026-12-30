@@ -203,11 +203,12 @@ func copyStat(stat *domain.FileStat) *domain.FileStat {
 
 // Absent is the files the vault lists without their content.
 type Absent struct {
-	Listed   []host.AbsentFile
-	Put      []host.AbsentFile
-	ListErr  error
-	PutErr   error
-	EvictErr error
+	Listed      []host.AbsentFile
+	Put         []host.AbsentFile
+	ListErr     error
+	PutErr      error
+	EvictErr    error
+	CompletedAt []time.Time
 }
 
 func (f *Absent) PutAbsentFiles(_ context.Context, files []host.AbsentFile) error {
@@ -229,6 +230,11 @@ func (f *Absent) ListAbsentFiles(_ context.Context) ([]host.AbsentFile, error) {
 func (f *Absent) FillFile(_ context.Context, _, _ string) error { return nil }
 
 func (f *Absent) EvictFile(_ context.Context, _, _ string) error { return f.EvictErr }
+
+func (f *Absent) CompleteAbsentFiles(_ context.Context, at time.Time) error {
+	f.CompletedAt = append(f.CompletedAt, at)
+	return nil
+}
 
 // Host is one vault over the fakes.
 type Host struct {

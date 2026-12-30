@@ -59,11 +59,13 @@ type Puller interface {
 	Execute(ctx context.Context, in ports.PullInput) (restore.PullResult, error)
 }
 
-// Reporter keeps the warnings of a pass.
+// Reporter keeps the warnings of a pass. ReportFileList tells the host that at the time it knew every file of the vault,
+// unless one is missing.
 type Reporter interface {
 	Settle(ctx context.Context, id domain.VaultID, err error) error
 	Report(ctx context.Context, id domain.VaultID, found ports.PassFindings) error
 	ClearRefused(ctx context.Context) error
+	ReportFileList(ctx context.Context, id domain.VaultID, at time.Time) error
 }
 
 // Deps are what a pass needs: the lock and the link of the vault, its steps, and where it keeps how it ended.
@@ -76,7 +78,8 @@ type Deps struct {
 }
 
 // Steps are the use cases a pass runs. Received alone runs the pass over a vault that receives a share; the others run
-// in the order Open, Prepare, Keys, VaultKey, Push, Pull, and Reports warns of what they found.
+// in the order Open, Prepare, Keys, VaultKey, Push, Pull, and Reports warns of what they found and tells the
+// host of the files after a pass that pulled and sent everything.
 type Steps struct {
 	Received ReceivedSyncer
 	Open     Opener
@@ -99,7 +102,8 @@ func NewSyncVault(deps Deps) *SyncVault {
 }
 
 // pass is one pass over one vault: the authors whose revisions it trusts, the shares of the vault, what the pulls
-// found, the pushes once they start, and whether it held the changes for a pending vault key.
+// found, the pushes once they start, and whether it held the changes for a pending vault key. startedAt is before its first
+// pull, and isComplete is whether the last one read every change of the server.
 type pass struct {
 	id               domain.VaultID
 	authors          trust.Authors
@@ -110,6 +114,8 @@ type pass struct {
 	sent             *ports.PushResult
 	isSettlingListed bool
 	isKeyPending     bool
+	startedAt        time.Time
+	isComplete       bool
 }
 
 func (p *pass) getPullInput() ports.PullInput {
@@ -124,6 +130,7 @@ func (p *pass) addPulled(result restore.PullResult) {
 	p.conflicts = result.Conflicts
 	p.resolved += len(result.Resolved)
 	p.unverified = result.Unverified
+	p.isComplete = result.IsComplete
 }
 
 // Execute pulls, then pushes, and keeps the warnings of the vault. It returns ErrNotConnected for a vault that is
@@ -188,7 +195,10 @@ func (u *SyncVault) executeLocked(ctx context.Context, id domain.VaultID, isSend
 	if err != nil || !isOpen {
 		return err
 	}
-	p := &pass{id: id, authors: opened.Authors, shares: opened.Shares, conflicts: nil, resolved: 0, unverified: 0, sent: nil, isSettlingListed: isSettlingListed, isKeyPending: false}
+	p := &pass{
+		id: id, authors: opened.Authors, shares: opened.Shares, conflicts: nil, resolved: 0, unverified: 0, sent: nil, isSettlingListed: isSettlingListed,
+		isKeyPending: false, startedAt: u.deps.Clock.Now(), isComplete: false,
+	}
 	if !isSending {
 		return u.pullOnly(ctx, p)
 	}
@@ -234,11 +244,21 @@ func finishSent(ctx context.Context, u *SyncVault, p *pass, sent ports.PushResul
 			return err
 		}
 	}
-	if err := u.writeStatus(ctx, p, u.deps.Clock.Now(), true); err != nil || sent.InternalErr == nil {
+	if err := u.writeStatus(ctx, p, u.deps.Clock.Now(), true); err != nil {
 		return err
 	}
-	// The warnings of the report go first: it clears the one a refused file raises.
-	return u.settle(ctx, p, sent.InternalErr)
+	if sent.InternalErr != nil {
+		// The warnings of the report go first: it clears the one a refused file raises.
+		return u.settle(ctx, p, sent.InternalErr)
+	}
+	return reportFileList(ctx, u.deps.Steps.Reports, p)
+}
+
+func reportFileList(ctx context.Context, reports Reporter, p *pass) error {
+	if !p.isComplete {
+		return nil
+	}
+	return reports.ReportFileList(ctx, p.id, p.startedAt)
 }
 
 func sendChanges(ctx context.Context, pusher Pusher, vaultKey VaultKey, p *pass) (ports.PushResult, error) {
@@ -285,7 +305,10 @@ func (u *SyncVault) pullOnly(ctx context.Context, p *pass) error {
 		}
 		return subscriptiondomain.ErrWritesRefused
 	}
-	return u.writeStatus(ctx, p, u.deps.Clock.Now(), true)
+	if err := u.writeStatus(ctx, p, u.deps.Clock.Now(), true); err != nil {
+		return err
+	}
+	return reportFileList(ctx, u.deps.Steps.Reports, p)
 }
 
 func (u *SyncVault) prepare(ctx context.Context, p *pass) (bool, error) {

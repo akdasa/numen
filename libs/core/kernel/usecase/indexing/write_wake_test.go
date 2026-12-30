@@ -9,6 +9,22 @@ import (
 	"github.com/jiva-studio/numen/libs/shared/note/edit"
 )
 
+func TestTheTextsOfAVaultWakeOnlyThePassOverIt(t *testing.T) {
+	t.Parallel()
+	worker := NewWorker(Config{})
+	shown := worker.newPass(newVaultSession(worker, domain.Vault{ID: "shown"}), false)
+
+	wake := NewSourcesWake(worker)
+	wake("other")
+	if shown.waits.hasWakes() {
+		t.Error("the texts of another vault woke the pass")
+	}
+	wake("shown")
+	if len(shown.waits.getSourcesWake()) != 1 {
+		t.Error("the texts of the shown vault left no pass waiting")
+	}
+}
+
 func TestCommittedWritesWakeOnlyThePassOverTheirVault(t *testing.T) {
 	t.Parallel()
 	worker := NewWorker(Config{})

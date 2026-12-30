@@ -145,7 +145,8 @@ func NewRefreshFrom(deps RefreshDeps) Refresh {
 }
 
 // RefreshResult is what happened, in the terms a caller acts on: the notes that
-// are now different from what was shown, and the ones that could not be read.
+// are now different from what was shown, and the ones that could not be read. Assets are the files of
+// another kind that changed or left the index; one that was named and left it is in Removed too.
 type RefreshResult struct {
 	Indexed    []string
 	Removed    []string
@@ -217,20 +218,23 @@ func (u Refresh) Execute(ctx context.Context, v domain.Vault, paths []string) (R
 		return res, fmt.Errorf("the notes of %s cannot be indexed: %w", v.Name, err)
 	}
 	u.writeLedger(v, recorded)
-	return res, u.removeGone(ctx, v, res)
+	dropped, err := u.removeGone(ctx, v, res)
+	res.Assets = append(res.Assets, dropped...)
+	return res, err
 }
 
-func (u Refresh) removeGone(ctx context.Context, v domain.Vault, res RefreshResult) error {
+func (u Refresh) removeGone(ctx context.Context, v domain.Vault, res RefreshResult) ([]string, error) {
 	// Both leave the index, and they leave it for different reasons: one path
 	// has nothing at it, the other has something that is not a note.
 	removed := append(append([]string(nil), res.Removed...), res.LeftAlone...)
 	if err := u.notes.Remove(ctx, v.ID, removed); err != nil {
-		return fmt.Errorf("the removed notes of %s cannot be removed from the index: %w", v.Name, err)
+		return nil, fmt.Errorf("the removed notes of %s cannot be removed from the index: %w", v.Name, err)
 	}
-	if err := u.dropSources(ctx, v, removed); err != nil {
-		return fmt.Errorf("the sources of the removed notes of %s cannot be removed from the index: %w", v.Name, err)
+	dropped, err := u.dropSources(ctx, v, removed)
+	if err != nil {
+		return nil, fmt.Errorf("the sources of the removed notes of %s cannot be removed from the index: %w", v.Name, err)
 	}
-	return nil
+	return dropped, nil
 }
 
 // refreshRun is what one Execute shares across the paths it refreshes.
@@ -315,13 +319,13 @@ func (u Refresh) writeLedger(v domain.Vault, recorded map[string]*ledgerEntry) {
 	}
 }
 
-func (u Refresh) dropSources(ctx context.Context, v domain.Vault, paths []string) error {
+func (u Refresh) dropSources(ctx context.Context, v domain.Vault, paths []string) ([]string, error) {
 	// A path names one file, and a folder names everything under it.
 	target := make(map[domain.SourceKind][]string)
 	for _, path := range paths {
 		limit, err := u.queries.GetSourcesUnder(ctx, v.ID, path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, ref := range limit {
 			if ref.Kind == domain.KindNote {
@@ -330,12 +334,14 @@ func (u Refresh) dropSources(ctx context.Context, v domain.Vault, paths []string
 			target[ref.Kind] = append(target[ref.Kind], ref.Path)
 		}
 	}
+	var dropped []string
 	for _, kind := range slices.Sorted(maps.Keys(target)) {
 		if err := u.sources.RemoveSources(ctx, v.ID, kind, target[kind]); err != nil {
-			return err
+			return nil, err
 		}
+		dropped = append(dropped, target[kind]...)
 	}
-	return nil
+	return dropped, nil
 }
 
 func (u Refresh) followMoves(
