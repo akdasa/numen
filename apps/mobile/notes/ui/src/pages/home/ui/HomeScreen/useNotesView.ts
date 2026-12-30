@@ -13,7 +13,7 @@ export function useNotesView(
 ) {
   return computed<NotesViewProps>(() => ({
     files: items.files.value,
-    isListing: items.isListing.value,
+    firstDownload: items.firstDownload.value,
     recent: recent.recent.value,
     fresh: recent.fresh.value,
     query: search.query.value,

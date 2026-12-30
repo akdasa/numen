@@ -3,11 +3,10 @@
  * The files of a vault under the title of the view, with a button that makes a note: the ones opened lately, then all
  * of them by title, with a note just made marked `fresh`. A query ranks files by title and text, shows excerpts from
  * the text matches, and hides the recent ones, and with a `newTitle`, given while the title of a new note is asked for, offers a row that makes a note called so,
- * emitted as `create`; one that finds nothing says so quietly. A vault with no files, once listed, says so and offers to make
- * the first one. Both buttons that make a note are emitted as `new-note`.
+ * emitted as `create`; one that finds nothing says so quietly. A vault with no files says so and offers to make the first one
+ * once its first download ended; until then it says that the notes are downloading, or why they are not. Both buttons that make a note are emitted as `new-note`.
  */
 import { computed } from 'vue'
-import { Inbox } from '@lucide/vue'
 import { EmptyState, GroupHeading, ViewHeader } from '@numen/mobile-ui'
 import type { SearchScope, VaultFile } from '@/entities/file'
 import type { ChatTarget } from '@/features/agent-chat'
@@ -17,6 +16,7 @@ import { t } from '@/shared/lib/t'
 import { findRecent, getItemMeta } from '../../lib/home'
 import { useFileDate } from '../../model/useFileDate'
 import { useSearchRows } from '../../model/useSearchRows'
+import EmptyNotes from '../EmptyNotes/EmptyNotes.vue'
 import FileRow from '../FileRow/FileRow.vue'
 import type { NotesViewProps } from './NotesView.types'
 
@@ -55,7 +55,7 @@ const listActions = computed(() =>
   hasQuery.value || recentFiles.value.length > 0 ? [] : props.recentActions,
 )
 const listTitle = computed(() => (hasQuery.value ? t('home.notes') : t('home.allNotes')))
-const isVaultEmpty = computed(() => !props.isListing && props.files.length === 0 && !hasQuery.value)
+const isVaultEmpty = computed(() => props.files.length === 0 && !hasQuery.value)
 const isNoMatch = computed(
   () =>
     hasQuery.value &&
@@ -112,17 +112,13 @@ function getRowWords(file: VaultFile): { meta?: string; detail?: string; when?: 
       :new-label="t('home.emptyCreate')"
       @new="onNewNote"
     />
-    <EmptyState
+    <EmptyNotes
       v-if="isVaultEmpty"
       class="notes-view__empty"
-      :title="t('home.emptyTitle')"
-      :hint="t('home.emptyHint')"
-      :action-label="t('home.emptyCreate')"
-      data-testid="notes-empty"
-      @act="onNewNote"
-    >
-      <template #icon><Inbox /></template>
-    </EmptyState>
+      :state="firstDownload?.state ?? 'ended'"
+      :reason="firstDownload?.reason ?? ''"
+      @new-note="onNewNote"
+    />
     <EmptyState v-else-if="isNoMatch" :title="t('common.noMatches')" data-testid="notes-no-match" />
     <section
       v-if="recentFiles.length > 0"
