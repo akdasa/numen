@@ -3,6 +3,7 @@ package syncvault_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jiva-studio/numen/libs/plugin/sdk-go/host/domain"
@@ -40,6 +41,18 @@ func (r *countedReceived) Execute(context.Context, domain.VaultID) error {
 	return nil
 }
 
+// fileLists records the vaults a file list was put for.
+type fileLists struct {
+	syncvault.Reporter
+	putFor []domain.VaultID
+	err    error
+}
+
+func (l *fileLists) PutFileList(_ context.Context, id domain.VaultID) error {
+	l.putFor = append(l.putFor, id)
+	return l.err
+}
+
 func newLinkedVault(t *testing.T, link vaultlink.Link) (*hoststore.Links, domain.VaultID) {
 	t.Helper()
 	const id domain.VaultID = "notes"
@@ -55,18 +68,22 @@ func newLinkedVault(t *testing.T, link vaultlink.Link) (*hoststore.Links, domain
 func TestSyncVault_ReturnsErrNotConnectedForAVaultWithoutALink(t *testing.T) {
 	t.Parallel()
 	links, id := newLinkedVault(t, vaultlink.Link{})
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links})
+	lists := &fileLists{}
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Reports: lists}})
 
 	if err := uc.Execute(t.Context(), id); !errors.Is(err, syncvault.ErrNotConnected) {
 		t.Errorf("Execute() = %v, want ErrNotConnected", err)
+	}
+	if len(lists.putFor) != 0 {
+		t.Errorf("putFor = %v, want no vault", lists.putFor)
 	}
 }
 
 func TestSyncVault_PassesOverAReceivedShareWithTheStepOfReceivedShares(t *testing.T) {
 	t.Parallel()
 	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00", Kind: vaultlink.KindReceived})
-	received := &countedReceived{}
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Received: received}})
+	received, lists := &countedReceived{}, &fileLists{}
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Received: received, Reports: lists}})
 
 	if err := uc.Execute(t.Context(), id); err != nil {
 		t.Fatalf("Execute() = %v", err)
@@ -74,12 +91,45 @@ func TestSyncVault_PassesOverAReceivedShareWithTheStepOfReceivedShares(t *testin
 	if received.calls != 1 {
 		t.Errorf("the step of received shares ran %d times, want 1", received.calls)
 	}
+	if !slices.Equal(lists.putFor, []domain.VaultID{id}) {
+		t.Errorf("putFor = %v, want %s", lists.putFor, id)
+	}
+}
+
+func TestSyncVault_SendsTheFileListOfAConnectedVaultBeforeItsFirstStep(t *testing.T) {
+	t.Parallel()
+	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00"})
+	errOffline := errors.New("the server is away")
+	lists := &fileLists{}
+	var putBefore []domain.VaultID
+	opener := stoppingOpener{onStop: func() { putBefore = slices.Clone(lists.putFor) }, err: errOffline}
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener, Reports: lists}})
+
+	if err := uc.Execute(t.Context(), id); !errors.Is(err, errOffline) {
+		t.Fatalf("Execute() = %v, want the error of the open", err)
+	}
+
+	if !slices.Equal(putBefore, []domain.VaultID{id}) {
+		t.Errorf("putFor at the open = %v, want %s", putBefore, id)
+	}
+}
+
+func TestSyncVault_EndsThePassWhenTheFileListFails(t *testing.T) {
+	t.Parallel()
+	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00"})
+	lists, isOpened := &fileLists{err: errors.New("the host is away")}, false
+	opener := stoppingOpener{onStop: func() { isOpened = true }}
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener, Reports: lists}})
+
+	if err := uc.Execute(t.Context(), id); !errors.Is(err, lists.err) || isOpened {
+		t.Errorf("Execute() = %v with the vault opened: %v, want the error of the list first", err, isOpened)
+	}
 }
 
 func TestSyncVault_EndsThePassWhenTheVaultDoesNotOpen(t *testing.T) {
 	t.Parallel()
 	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00"})
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: stoppingOpener{isOpen: false}}})
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: stoppingOpener{isOpen: false}, Reports: &fileLists{}}})
 
 	if err := uc.Execute(t.Context(), id); err != nil {
 		t.Errorf("Execute() = %v, want nil for a pass that ends at the open", err)
@@ -90,7 +140,7 @@ func TestSyncVault_ReturnsTheErrorOfTheOpenOfTheVault(t *testing.T) {
 	t.Parallel()
 	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00"})
 	errOpen := errors.New("open failed")
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: stoppingOpener{isOpen: true, err: errOpen}}})
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: stoppingOpener{isOpen: true, err: errOpen}, Reports: &fileLists{}}})
 
 	err := uc.Execute(t.Context(), id)
 
@@ -103,7 +153,7 @@ func TestSyncVault_ReturnsNilForACanceledPassThatEndedWithoutAnError(t *testing.
 	t.Parallel()
 	links, id := newLinkedVault(t, vaultlink.Link{RemoteVaultID: "00"})
 	opener := stoppingOpener{started: make(chan struct{}), isOpen: false}
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener}})
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener, Reports: &fileLists{}}})
 	ended := make(chan error, 1)
 	go func() { ended <- uc.Execute(t.Context(), id) }()
 	<-opener.started
@@ -125,7 +175,7 @@ func TestSyncVault_ReturnsTheErrorOfItsContextWhenItEndsAfterThePassWasCanceled(
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	opener := stoppingOpener{started: make(chan struct{}), onStop: cancel, isOpen: false, err: context.Canceled}
-	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener}})
+	uc := syncvault.NewSyncVault(syncvault.Deps{Locker: links, Links: links, Steps: syncvault.Steps{Open: opener, Reports: &fileLists{}}})
 	ended := make(chan error, 1)
 	go func() { ended <- uc.Execute(ctx, id) }()
 	<-opener.started

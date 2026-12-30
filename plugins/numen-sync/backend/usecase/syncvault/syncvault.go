@@ -59,12 +59,14 @@ type Puller interface {
 	Execute(ctx context.Context, in ports.PullInput) (restore.PullResult, error)
 }
 
-// Reporter keeps the warnings of a pass. ReportFileList tells the host that at the time it knew every file of the vault,
-// unless one is missing.
+// Reporter keeps the warnings of a pass. PutFileList tells the host that the server can have files of the vault that are
+// not on this device, so the host keeps the texts of the files that are gone until a list is complete. ReportFileList
+// tells the host that at the time it knew every file of the vault, unless one is missing.
 type Reporter interface {
 	Settle(ctx context.Context, id domain.VaultID, err error) error
 	Report(ctx context.Context, id domain.VaultID, found ports.PassFindings) error
 	ClearRefused(ctx context.Context) error
+	PutFileList(ctx context.Context, id domain.VaultID) error
 	ReportFileList(ctx context.Context, id domain.VaultID, at time.Time) error
 }
 
@@ -79,7 +81,7 @@ type Deps struct {
 
 // Steps are the use cases a pass runs. Received alone runs the pass over a vault that receives a share; the others run
 // in the order Open, Prepare, Keys, VaultKey, Push, Pull, and Reports warns of what they found and tells the
-// host of the files after a pass that pulled and sent everything.
+// host of the vault before the first step and of the files after a pass that pulled and sent everything.
 type Steps struct {
 	Received ReceivedSyncer
 	Open     Opener
@@ -186,6 +188,9 @@ func (u *SyncVault) execute(ctx context.Context, id domain.VaultID, isSending, i
 func (u *SyncVault) executeLocked(ctx context.Context, id domain.VaultID, isSending, isSettlingListed bool) error {
 	link, err := u.deps.Links.ReadLink(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := u.deps.Steps.Reports.PutFileList(ctx, id); err != nil {
 		return err
 	}
 	if link.Kind == vaultlink.KindReceived {

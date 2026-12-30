@@ -32,7 +32,7 @@ func TestSyncVault_PreemptedPassReturnsErrPassCanceled(t *testing.T) {
 	uc := syncvault.NewSyncVault(syncvault.Deps{
 		Locker: links,
 		Links:  links,
-		Steps:  syncvault.Steps{Open: opener},
+		Steps:  syncvault.Steps{Open: opener, Reports: &fileLists{}},
 	})
 
 	done := make(chan error, 1)
@@ -66,7 +66,7 @@ func TestSyncVault_ParentContextCancelIsNotMaskedAsErrPassCanceled(t *testing.T)
 	uc := syncvault.NewSyncVault(syncvault.Deps{
 		Locker: links,
 		Links:  links,
-		Steps:  syncvault.Steps{Open: opener},
+		Steps:  syncvault.Steps{Open: opener, Reports: &fileLists{}},
 	})
 
 	ctx, cancel := context.WithCancel(t.Context())
