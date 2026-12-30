@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jiva-studio/numen/libs/plugin/sdk-go/host"
+	"github.com/jiva-studio/numen/libs/plugin/sdk-go/host/domain"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/domain/note"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/domain/transfer"
 	"github.com/jiva-studio/numen/plugins/numen-sync/backend/ports"
@@ -39,7 +40,8 @@ type key struct {
 // Execute returns the moves and the removals of the records from seen. A move is a record whose file is gone and a
 // settled file without a record that has its hash and size, when both are the only ones with them. A removal is a
 // record whose file stayed gone for the removal delay, or at once when the input asks for it, once every file with its
-// content is on the server: a device never sees the vault without a file that moved. A file the vault lists
+// content is on the server: a device never sees the vault without a file that moved. A file on the list of absent files
+// is no removal even when a stat does not find it: the host hides it while the plugin that serves it is disabled. A file the vault lists
 // as absent has no sighting and is no gone record; when it is renamed, the listed file no record names takes the place
 // of the file without a record, and listed files of one content are paired in the order of their paths, since they
 // are interchangeable.
@@ -51,7 +53,11 @@ func (u *DetectMoves) Execute(ctx context.Context, in transfer.ScanInput, seen m
 	gone, fresh := u.split(seen, in.Records)
 	sighted := getSightedPaths(seen)
 	scan := transfer.Scan{}
-	moves, err := u.findMoves(ctx, in, sighted, gone, fresh)
+	listed, err := u.listAbsentFiles(ctx, in.VaultID, gone)
+	if err != nil {
+		return transfer.Scan{}, err
+	}
+	moves, err := u.findMoves(ctx, in, sighted, matchInput{gone: gone, fresh: fresh, listed: listed})
 	if err != nil {
 		return transfer.Scan{}, err
 	}
@@ -64,7 +70,7 @@ func (u *DetectMoves) Execute(ctx context.Context, in transfer.ScanInput, seen m
 	if err != nil {
 		return transfer.Scan{}, err
 	}
-	scan.Removals = u.excludeUnsent(in, seen, removals)
+	scan.Removals = u.excludeUnsent(in, seen, excludeListed(removals, listed))
 	if maps.Equal(since, kept) {
 		return scan, nil
 	}
@@ -74,17 +80,22 @@ func (u *DetectMoves) Execute(ctx context.Context, in transfer.ScanInput, seen m
 // FindMoves returns the moves of Execute and the moves of files that have not settled, and keeps nothing.
 func (u *DetectMoves) FindMoves(ctx context.Context, in transfer.ScanInput, seen map[string]note.FileSnapshot) ([]transfer.Move, error) {
 	gone, fresh := splitRecords(seen, in.Records, func(note.FileSnapshot) bool { return true })
-	return u.findMoves(ctx, in, getSightedPaths(seen), gone, fresh)
-}
-
-func (u *DetectMoves) findMoves(
-	ctx context.Context, in transfer.ScanInput, sighted map[string]bool, gone []transfer.FileRecord, fresh map[string]note.FileSnapshot,
-) ([]transfer.Move, error) {
-	candidates, listed, err := u.getRenameCandidates(ctx, in, gone)
+	listed, err := u.listAbsentFiles(ctx, in.VaultID, gone)
 	if err != nil {
 		return nil, err
 	}
-	return u.keepGone(ctx, in, sighted, matchMoves(candidates, fresh, listed))
+	return u.findMoves(ctx, in, getSightedPaths(seen), matchInput{gone: gone, fresh: fresh, listed: listed})
+}
+
+type matchInput struct {
+	gone   []transfer.FileRecord
+	fresh  map[string]note.FileSnapshot
+	listed []host.AbsentFile
+}
+
+func (u *DetectMoves) findMoves(ctx context.Context, in transfer.ScanInput, sighted map[string]bool, match matchInput) ([]transfer.Move, error) {
+	unclaimed := excludeRecorded(match.listed, in.Records)
+	return u.keepGone(ctx, in, sighted, matchMoves(excludeListed(match.gone, match.listed), match.fresh, unclaimed))
 }
 
 func getSightedPaths(seen map[string]note.FileSnapshot) map[string]bool {
@@ -184,27 +195,29 @@ func splitRecords(
 	return gone, fresh
 }
 
-func (u *DetectMoves) getRenameCandidates(ctx context.Context, in transfer.ScanInput, gone []transfer.FileRecord) ([]transfer.FileRecord, []host.AbsentFile, error) {
+func (u *DetectMoves) listAbsentFiles(ctx context.Context, id domain.VaultID, gone []transfer.FileRecord) ([]host.AbsentFile, error) {
 	if len(gone) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
-	listed, err := u.deps.Host.GetAbsent(in.VaultID).ListAbsentFiles(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
+	return u.deps.Host.GetAbsent(id).ListAbsentFiles(ctx)
+}
+
+func excludeListed(records []transfer.FileRecord, listed []host.AbsentFile) []transfer.FileRecord {
 	isListed := map[string]bool{}
 	for _, one := range listed {
 		isListed[one.Path] = true
 	}
+	return slices.DeleteFunc(slices.Clone(records), func(record transfer.FileRecord) bool { return isListed[record.Path] })
+}
+
+func excludeRecorded(listed []host.AbsentFile, records []transfer.FileRecord) []host.AbsentFile {
 	isRecorded := map[string]bool{}
-	for _, record := range in.Records {
+	for _, record := range records {
 		isRecorded[record.Path] = true
 	}
-	gone = slices.DeleteFunc(slices.Clone(gone), func(record transfer.FileRecord) bool { return isListed[record.Path] })
-	unclaimed := slices.DeleteFunc(slices.Clone(listed), func(one host.AbsentFile) bool {
+	return slices.DeleteFunc(slices.Clone(listed), func(one host.AbsentFile) bool {
 		return isRecorded[one.Path] || !note.IsSyncable(one.Path)
 	})
-	return gone, unclaimed, nil
 }
 
 func matchMoves(gone []transfer.FileRecord, fresh map[string]note.FileSnapshot, listed []host.AbsentFile) []transfer.Move {
