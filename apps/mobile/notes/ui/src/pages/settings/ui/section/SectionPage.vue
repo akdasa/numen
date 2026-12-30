@@ -125,7 +125,6 @@ function onWrite(name: string, value: SettingValue): void {
       v-else-if="block === 'subscription'"
       :sub="subscription"
       :legal="apis.legal"
-      :subscriptions-url="apis.subscriptionsUrl"
       :usage="apis.usage"
       @open="emit('open', $event)"
       @create="emit('create')"
