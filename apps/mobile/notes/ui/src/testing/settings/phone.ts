@@ -27,13 +27,14 @@ import {
   createStatusChange,
 } from '@/shared/testing/syncWire'
 import { browserTimer } from '@numen/mobile-ui'
-import { markRaw } from 'vue'
+import { markRaw, shallowRef } from 'vue'
 import { createHistoryDataApi } from '@/features/history-data'
 import { createStoryHistoryData } from './historyData'
 import { createStoryHealth, type StoryHealthItem } from '../health'
 import StoryPlexPreview from './StoryPlexPreview.vue'
 import { getStoryNow, NO_IDENTITY } from '../usage'
-import { createStoryPurchases, type PlayStoreSetup } from './playStore'
+import type { MemoryStoreSetup } from './memoryStore'
+import { createStoryPurchases } from './storyPurchases'
 import { createPhoneVaults, createWiredStatus } from './phoneVaults'
 import { createPluginSettings } from './pluginSettings'
 import { CHAT_HISTORY_SERVICE, createStoryChats } from './chatSettings'
@@ -43,16 +44,21 @@ import type { ScannerCamera } from '@numen/ui'
 
 const GB = 2 ** 30
 
+const listStoreProducts = (size: string, period: 'monthly' | 'yearly') => [
+  { store: 'googlePlay', productId: size, basePlanId: period },
+  { store: 'appStore', productId: `numen_${size}_${period}`, basePlanId: '' },
+]
+
 /** The plans the account server sells: three sizes, by the month and by the year. */
 export const PLANS = [
-  { id: 'light-month', name: 'Light', quotaBytes: 2 * GB, usageMultiple: 1, priceCents: 500, currency: 'USD', period: 'month', storeProducts: [{ store: 'googlePlay', productId: 'light', basePlanId: 'monthly' }] },
-  { id: 'plus-month', name: 'Plus', quotaBytes: 20 * GB, usageMultiple: 5, priceCents: 1200, currency: 'USD', period: 'month', storeProducts: [{ store: 'googlePlay', productId: 'plus', basePlanId: 'monthly' }] },
-  { id: 'max-month', name: 'Max', quotaBytes: 100 * GB, usageMultiple: 10, priceCents: 2500, currency: 'USD', period: 'month', storeProducts: [{ store: 'googlePlay', productId: 'max', basePlanId: 'monthly' }] },
-  { id: 'ultra-month', name: 'Ultra', quotaBytes: 250 * GB, usageMultiple: 20, priceCents: 5000, currency: 'USD', period: 'month', storeProducts: [{ store: 'googlePlay', productId: 'ultra', basePlanId: 'monthly' }] },
-  { id: 'light-year', name: 'Light', quotaBytes: 2 * GB, usageMultiple: 1, priceCents: 4800, currency: 'USD', period: 'year', storeProducts: [{ store: 'googlePlay', productId: 'light', basePlanId: 'yearly' }] },
-  { id: 'plus-year', name: 'Plus', quotaBytes: 20 * GB, usageMultiple: 5, priceCents: 12000, currency: 'USD', period: 'year', storeProducts: [{ store: 'googlePlay', productId: 'plus', basePlanId: 'yearly' }] },
-  { id: 'max-year', name: 'Max', quotaBytes: 100 * GB, usageMultiple: 10, priceCents: 24000, currency: 'USD', period: 'year', storeProducts: [{ store: 'googlePlay', productId: 'max', basePlanId: 'yearly' }] },
-  { id: 'ultra-year', name: 'Ultra', quotaBytes: 250 * GB, usageMultiple: 20, priceCents: 48000, currency: 'USD', period: 'year', storeProducts: [{ store: 'googlePlay', productId: 'ultra', basePlanId: 'yearly' }] },
+  { id: 'light-month', name: 'Light', quotaBytes: 2 * GB, usageMultiple: 1, priceCents: 500, currency: 'USD', period: 'month', storeProducts: listStoreProducts('light', 'monthly') },
+  { id: 'plus-month', name: 'Plus', quotaBytes: 20 * GB, usageMultiple: 5, priceCents: 1200, currency: 'USD', period: 'month', storeProducts: listStoreProducts('plus', 'monthly') },
+  { id: 'max-month', name: 'Max', quotaBytes: 100 * GB, usageMultiple: 10, priceCents: 2500, currency: 'USD', period: 'month', storeProducts: listStoreProducts('max', 'monthly') },
+  { id: 'ultra-month', name: 'Ultra', quotaBytes: 250 * GB, usageMultiple: 20, priceCents: 5000, currency: 'USD', period: 'month', storeProducts: listStoreProducts('ultra', 'monthly') },
+  { id: 'light-year', name: 'Light', quotaBytes: 2 * GB, usageMultiple: 1, priceCents: 4800, currency: 'USD', period: 'year', storeProducts: listStoreProducts('light', 'yearly') },
+  { id: 'plus-year', name: 'Plus', quotaBytes: 20 * GB, usageMultiple: 5, priceCents: 12000, currency: 'USD', period: 'year', storeProducts: listStoreProducts('plus', 'yearly') },
+  { id: 'max-year', name: 'Max', quotaBytes: 100 * GB, usageMultiple: 10, priceCents: 24000, currency: 'USD', period: 'year', storeProducts: listStoreProducts('max', 'yearly') },
+  { id: 'ultra-year', name: 'Ultra', quotaBytes: 250 * GB, usageMultiple: 20, priceCents: 48000, currency: 'USD', period: 'year', storeProducts: listStoreProducts('ultra', 'yearly') },
 ] as const
 
 /** The subscription of the identity as the account server answers it. */
@@ -75,8 +81,8 @@ export function createSubscription(phase: 'none' | 'active' | 'grace' | 'readOnl
  * What a story starts the phone with; with `hasNoSyncedVault` no vault of the phone is synced; `answers` replace the
  * answers of the plugin service, by method, and `identity` those of the identity calls of the core; `hasJoinedDevice`
  * adds a device that joined the identity yesterday. A call of a method `unansweredMethods` names gets no answer, and
- * the actions in `failingActions` do not work. `play` is what Google Play sells and what its account pays for, and
- * `storeName` is the store of the phone, Google Play when none is given.
+ * the actions in `failingActions` do not work. `play` is what the store of the phone sells and what its account pays for,
+ * and `storeName` is that store, Google Play when none is given.
  */
 export interface PhoneSetup {
   readonly hasIdentity?: boolean
@@ -92,7 +98,7 @@ export interface PhoneSetup {
   readonly hasJoinedDevice?: boolean
   readonly usage?: Usage
   readonly health?: readonly StoryHealthItem[]
-  readonly play?: PlayStoreSetup
+  readonly play?: MemoryStoreSetup
   readonly storeName?: StoreName
   readonly unansweredMethods?: readonly string[]
   readonly failingActions?: readonly ('writeSettings' | 'deleteChats' | 'deleteHistory')[]
@@ -176,6 +182,7 @@ export function createSettingsPhone(setup: PhoneSetup = {}) {
       { subscriptionsUrl: 'https://example.com/subscriptions', openLink, storeName },
       setup.play,
     ),
+    chosenPlan: shallowRef(null),
     usage,
     health: createStoryHealth(setup.health ?? []),
     cloudData: createCloudDataApi(plugins, 'test.account.service'),
