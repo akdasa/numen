@@ -34,6 +34,7 @@ func TestGetExpiryUsesUTCCalendar(t *testing.T) {
 		want  string
 	}{
 		{"day across clock change", "days", 1, "2025-03-30T01:30:00+01:00", "2025-03-31T00:30:00Z"},
+		{"last day of the archive", "days", 1, "9999-12-30T00:00:00Z", "9999-12-31T00:00:00Z"},
 		{"days beyond duration range", "days", 365000, "2000-01-01T00:00:00Z", "2999-05-03T00:00:00Z"},
 		{"non-leap February", "months", 1, "2025-01-31T18:24:00.123456789Z", "2025-02-28T18:24:00.123456789Z"},
 		{"leap February", "months", 1, "2024-01-31T12:00:00Z", "2024-02-29T12:00:00Z"},
@@ -56,6 +57,22 @@ func TestGetExpiryUsesUTCCalendar(t *testing.T) {
 				t.Fatal("still available at the deadline")
 			}
 		})
+	}
+
+	// An early start keeps the deadline in range even at the maximum period.
+	deadline := parseTime(t, "9999-12-31T00:00:00Z")
+	for _, period := range []struct {
+		unit  string
+		count int
+		last  time.Time
+	}{
+		{"days", 3660000, deadline.AddDate(0, 0, -3660000)},
+		{"months", 120000, deadline.AddDate(0, -120000, 0)},
+	} {
+		policy := readTestPolicy(t, period.unit, period.count)
+		if expiry, hasExpiry := policy.GetExpiry(period.last); !hasExpiry || expiry != deadline {
+			t.Errorf("expiry after %d %s: got %v, want %v", period.count, period.unit, expiry, deadline)
+		}
 	}
 }
 
@@ -91,6 +108,23 @@ func TestGetExpirySkipsChatsWithoutADeadline(t *testing.T) {
 	}
 	if readTestPolicy(t, "days", 1).IsExpired(time.Time{}, now, false) {
 		t.Fatal("expired a chat with no message date")
+	}
+	if _, hasExpiry := readTestPolicy(t, "days", 1).GetExpiry(parseTime(t, "9999-12-31T00:00:00Z")); hasExpiry {
+		t.Error("the first day of year 10000 falls outside the archive")
+	}
+
+	for _, period := range []struct {
+		unit  string
+		count int
+		last  time.Time
+	}{
+		{"days", 3660001, now.AddDate(0, 0, -3660001)},
+		{"months", 120001, now.AddDate(0, -120001, 0)},
+	} {
+		policy := readTestPolicy(t, period.unit, period.count)
+		if expiry, hasExpiry := policy.GetExpiry(period.last); hasExpiry {
+			t.Errorf("unexpected expiry %v after %d %s", expiry, period.count, period.unit)
+		}
 	}
 }
 
