@@ -119,7 +119,7 @@ func TestGetExpirySkipsChatsWithoutADeadline(t *testing.T) {
 		last  time.Time
 	}{
 		{"days", 3660001, now.AddDate(0, 0, -3660001)},
-		{"months", 120001, now.AddDate(0, -120001, 0)},
+		{"months", 120001, parseTime(t, "9999-12-01T00:00:00Z").AddDate(0, -120001, 0)},
 	} {
 		policy := readTestPolicy(t, period.unit, period.count)
 		if expiry, hasExpiry := policy.GetExpiry(period.last); hasExpiry {

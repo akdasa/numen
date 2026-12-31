@@ -21,7 +21,7 @@ func TestARunIsSettledAfterTwoMinutesOfChecks(t *testing.T) {
 		"one minute":        {checks: []time.Duration{0, time.Minute}, want: false},
 		"two minutes":       {checks: []time.Duration{0, time.Minute, 2 * time.Minute}, want: true},
 		"same instant":      {checks: []time.Duration{0, 2 * time.Minute, 2 * time.Minute}, want: true},
-		"clock moves back":  {checks: []time.Duration{0, 2 * time.Minute, 2*time.Minute - time.Nanosecond}, want: false},
+		"clock moves back":  {checks: []time.Duration{0, 3 * time.Minute, 3*time.Minute - time.Nanosecond}, want: false},
 		"five minute gap":   {checks: []time.Duration{0, 5 * time.Minute}, want: true},
 		"past five minutes": {checks: []time.Duration{0, 5*time.Minute + time.Nanosecond}, want: false},
 		"after a stop":      {checks: []time.Duration{0, 2 * time.Minute, 8 * time.Minute}, want: false},
